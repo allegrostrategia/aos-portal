@@ -1,6 +1,7 @@
 import "server-only";
 
 import { CATEGORIES, ENTRY_CATEGORIES, type CategoryKey } from "./categories.ts";
+import { shownCategories } from "./shown.ts";
 import {
   calculate,
   entityAwareLookup,
@@ -650,8 +651,7 @@ export function sectionStates(
   let done = 0;
   let total = 0;
 
-  for (const category of ENTRY_CATEGORIES) {
-    if (hidden.includes(category.key)) continue;
+  for (const category of shownCategories(ENTRY_CATEGORIES, { hidden_categories: hidden })) {
     total++;
 
     const { filled, total: count } = categoryCompletion(figures, category.key);

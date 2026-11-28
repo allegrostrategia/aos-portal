@@ -217,22 +217,95 @@ async function embedSql(db, baseTable, relation, columns) {
 const DATE_OID = 1082;
 const TIMESTAMP_OIDS = new Set([1114, 1184]);
 
+/**
+ * The first OID Postgres gives to a type somebody declared.
+ *
+ * Everything below it is built in, and PGlite's driver knows how to
+ * parse all of those — including `text[]`, which arrives as a real
+ * array. A type from a migration has no entry in that table, so its
+ * values come back as the raw text Postgres printed.
+ */
+const FIRST_USER_OID = 16384;
+
+/**
+ * An array of an enum this project declared, as PostgREST would send it.
+ *
+ * **Found on 27 November, and it had been quietly holding a test up.**
+ * `report_workspaces.hidden_categories` is `report_category[]`, a user
+ * -defined enum array, so PGlite handed it back as the string
+ * `"{ads,funnels}"` where real PostgREST sends `["ads","funnels"]`.
+ * Nothing failed, because the app asks `hidden.includes("ads")` and a
+ * STRING has `.includes` too — `"{ads,funnels}".includes("ads")` is
+ * true, for the wrong reason. So the reminder test's "a hidden section
+ * is not chased" passed on substring matching, and the first caller to
+ * use the array as an array (`.filter`) is what finally said so.
+ *
+ * Exactly the failure the note on `toParam` is about, in the other
+ * direction: a shim that mangles a value silently is worse than one
+ * that cannot do it at all.
+ *
+ * Narrow on purpose — a user-defined type whose text begins `{` and
+ * ends `}`. A builtin array is parsed before this sees it, jsonb and
+ * json are builtin OIDs, a composite type prints with parentheses, and
+ * an enum's own values are bare words.
+ */
+function parsePgArray(literal) {
+  const body = literal.slice(1, -1);
+  if (body === "") return [];
+
+  const out = [];
+  let current = "";
+  let quoted = false;
+  let escaped = false;
+
+  for (const char of body) {
+    if (escaped) {
+      current += char;
+      escaped = false;
+    } else if (char === "\\") {
+      escaped = true;
+    } else if (char === '"') {
+      quoted = !quoted;
+    } else if (char === "," && !quoted) {
+      out.push(current);
+      current = "";
+    } else {
+      current += char;
+    }
+  }
+  out.push(current);
+
+  // Unquoted NULL is a null element; a quoted "NULL" is the word.
+  return out.map((one) => (one === "NULL" ? null : one));
+}
+
 function normaliseRows(result) {
-  const dateColumns = new Map(
-    (result.fields ?? []).map((f) => [f.name, f.dataTypeID]),
-  );
+  const oids = new Map((result.fields ?? []).map((f) => [f.name, f.dataTypeID]));
 
   return (result.rows ?? []).map((row) => {
     const out = { ...row };
     for (const [column, value] of Object.entries(out)) {
-      if (!(value instanceof Date)) continue;
-      const oid = dateColumns.get(column);
-      out[column] =
-        oid === DATE_OID
-          ? value.toISOString().slice(0, 10)
-          : TIMESTAMP_OIDS.has(oid)
-            ? value.toISOString()
-            : value;
+      const oid = oids.get(column);
+
+      if (value instanceof Date) {
+        out[column] =
+          oid === DATE_OID
+            ? value.toISOString().slice(0, 10)
+            : TIMESTAMP_OIDS.has(oid)
+              ? value.toISOString()
+              : value;
+        continue;
+      }
+
+      if (
+        typeof value === "string" &&
+        oid !== undefined &&
+        oid >= FIRST_USER_OID &&
+        value.startsWith("{") &&
+        value.endsWith("}")
+      ) {
+        out[column] = parsePgArray(value);
+      }
     }
     return out;
   });

@@ -2,6 +2,7 @@ import "server-only";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CATEGORIES } from "@/lib/reporting/categories";
+import { categoryShown } from "@/lib/reporting/shown";
 import { monthIsFinished } from "@/lib/reporting/completion-input";
 import { latestReportableMonth } from "@/lib/reporting/months";
 
@@ -46,7 +47,7 @@ export async function getMemberReportStatuses(
       workspaceId: workspace.id,
       month,
       done: await monthIsFinished(admin, workspace.id, month),
-      hiddenLabels: CATEGORIES.filter((c) => workspace.hidden_categories.includes(c.key))
+      hiddenLabels: CATEGORIES.filter((c) => !categoryShown(workspace, c.key))
         .map((c) => labelOf.get(c.key) ?? c.key),
     })),
   );

@@ -170,6 +170,10 @@ export function YearTable({
                     separator is a hairline at 6% and the rest is space. */}
                 <th
                   scope="row"
+                  // Named, so a test can say which figures have a row
+                  // here and which do not — a client with a section
+                  // turned off should not have a year of it (27 Nov).
+                  data-year-row={row.key}
                   className={`sticky left-0 z-10 bg-card py-3.5 pr-3 text-left align-middle font-sans text-small font-medium text-navy shadow-[10px_0_14px_-8px_rgb(10_30_74/0.12)] ${
                     r === last ? "" : "border-b border-ink/6"
                   }`}
@@ -305,6 +309,7 @@ export function PrintYearTable({
               <tr key={row.key}>
                 <th
                   scope="row"
+                  data-year-row={row.key}
                   className={`py-2 pr-2 text-left align-middle font-sans font-medium text-navy ${
                     last ? "" : "border-b border-ink/8"
                   }`}

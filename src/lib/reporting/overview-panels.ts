@@ -2,6 +2,7 @@ import type { CategoryKey } from "./categories.ts";
 import { highlights } from "./highlights.ts";
 import type { MonthFigures } from "./month-figures.ts";
 import type { ReportContext } from "./context.ts";
+import { categoryShown } from "./shown.ts";
 
 /**
  * §7's two panels — "Look at these first" and "What went WELL" — built
@@ -36,8 +37,7 @@ export function overviewPanels({
   // "Posts published on LinkedIn" so a reader knows whose news it is.
   const named = figures.platforms.length > 1;
   const visibleHere = (metric: { category: CategoryKey; good_direction: string }) =>
-    metric.good_direction !== "none" &&
-    !ctx.workspace.hidden_categories.includes(metric.category);
+    metric.good_direction !== "none" && categoryShown(ctx.workspace, metric.category);
 
   const monthLevel = figures.metrics
     .filter((metric) => metric.entity_type === null && visibleHere(metric))

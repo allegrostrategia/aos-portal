@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Badge, Eyebrow } from "@/components/ui/card";
 import { signOut } from "@/lib/auth/actions";
 import { SHIPPED_CATEGORIES, type CategoryKey } from "@/lib/reporting/categories";
+import { shownCategories } from "@/lib/reporting/shown";
 import { ReportIcon, type ReportIconName } from "./icons";
 import type { SectionState } from "@/lib/reporting/completion";
 import { reportHref, type ReportContext } from "@/lib/reporting/context";
@@ -460,9 +461,7 @@ function TabRow({
   active: CategoryKey | null;
   sectionStatus?: Partial<Record<CategoryKey, SectionState>>;
 }) {
-  const visible = SHIPPED_CATEGORIES.filter(
-    (c) => !ctx.workspace.hidden_categories.includes(c.key),
-  );
+  const visible = shownCategories(SHIPPED_CATEGORIES, ctx.workspace);
 
   const hrefFor = (category: (typeof visible)[number]) =>
     category.key === "overview"

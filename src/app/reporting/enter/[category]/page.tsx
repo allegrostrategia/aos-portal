@@ -37,6 +37,7 @@ import {
   categoryBySlug,
 } from "@/lib/reporting/categories";
 import { reportHref, resolveReportContext } from "@/lib/reporting/context";
+import { categoryShown, shownCategories } from "@/lib/reporting/shown";
 import { savedNotice } from "@/lib/reporting/saved-notice";
 import { monthLabel } from "@/lib/reporting/months";
 import {
@@ -91,7 +92,7 @@ export default async function EnterCategoryPage({
 
   // Hidden categories do not appear and do not count towards completion
   // (§8.1), so there is nothing here to fill in either.
-  if (ctx.workspace.hidden_categories.includes(category.key)) {
+  if (!categoryShown(ctx.workspace, category.key)) {
     redirect(reportHref("/reporting", ctx));
   }
 
@@ -121,16 +122,14 @@ export default async function EnterCategoryPage({
    * the three that return early (Dom, 14 November: Ads had "Save this
    * month" and no way on). Hoisted here for that reason.
    */
-  const order = ENTRY_CATEGORIES.filter(
-    (c) => !ctx.workspace.hidden_categories.includes(c.key),
-  );
+  const order = shownCategories(ENTRY_CATEGORIES, ctx.workspace);
   const position = order.findIndex((c) => c.key === category.key);
   const next = position >= 0 ? order[position + 1] : undefined;
   // The section after the last of those, when this client has it.
   const launchesNext =
     !next &&
     SHIPPED_CATEGORIES.some((c) => c.key === "launches") &&
-    !ctx.workspace.hidden_categories.includes("launches");
+    categoryShown(ctx.workspace, "launches");
   const nextHref = next
     ? reportHref(`/reporting/enter/${next.slug}`, ctx)
     : launchesNext

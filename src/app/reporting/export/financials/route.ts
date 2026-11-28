@@ -2,6 +2,7 @@ import { financialsCsv } from "@/lib/reporting/financials-csv";
 import { getExpenseLedger } from "@/lib/reporting/expense-queries";
 import { getSalesLedger } from "@/lib/reporting/sales-queries";
 import { resolveReportContext } from "@/lib/reporting/context";
+import { categoryShown } from "@/lib/reporting/shown";
 
 /**
  * The one export in the product (§11), as a file.
@@ -23,6 +24,16 @@ export async function GET(request: Request) {
     workspace: url.searchParams.get("workspace") ?? undefined,
     month: url.searchParams.get("month") ?? undefined,
   });
+
+  // **Not a section they do not have** (27 November). The link to this
+  // lives on the Financials screens, which already refuse a hidden
+  // section — but a URL is a URL, and this one would have handed over a
+  // year of revenue and costs for a client whose report has no
+  // Financials in it. Nothing is deleted, so the figures are there to
+  // serve; that is exactly why this has to ask.
+  if (!categoryShown(ctx.workspace, "financials")) {
+    return new Response("Not found", { status: 404 });
+  }
 
   const [ledger, expenses] = await Promise.all([
     getSalesLedger(ctx.workspace.id),

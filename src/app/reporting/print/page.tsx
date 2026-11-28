@@ -47,6 +47,7 @@ import { getMonthFigures, offerBreakdown } from "@/lib/reporting/month-figures";
 import { overviewPanels } from "@/lib/reporting/overview-panels";
 import { getTargets, getTopItems } from "@/lib/reporting/queries";
 import { getTopPosts } from "@/lib/reporting/top-post-queries";
+import { categoryShown, shownCategories, shownCharts } from "@/lib/reporting/shown";
 import {
   DRAWN_ELSEWHERE,
   HEADLINE_METRICS,
@@ -93,9 +94,7 @@ export default async function ReportPrintPage({
   const figures = await getMonthFigures(ctx);
   const money = (v: number | null) => formatValue(v, "currency", ctx.workspace.currency);
 
-  const visible = ENTRY_CATEGORIES.filter(
-    (category) => !ctx.workspace.hidden_categories.includes(category.key),
-  );
+  const visible = shownCategories(ENTRY_CATEGORIES, ctx.workspace);
 
   /**
    * Everything the sections need, in as few round trips as the pages
@@ -234,9 +233,9 @@ export default async function ReportPrintPage({
         (s.category.key === "social_media" && topPosts.length > 0),
     );
 
-  const leads = ctx.workspace.hidden_categories.includes("leads_conversions")
-    ? []
-    : leadsBySource(figures);
+  const leads = categoryShown(ctx.workspace, "leads_conversions")
+    ? leadsBySource(figures)
+    : [];
 
   return (
     <main className="mx-auto w-full max-w-[52rem] bg-white px-8 py-10 text-ink print:px-0 print:py-0">
@@ -531,7 +530,11 @@ export default async function ReportPrintPage({
 
           {/* The section's own trend charts, the same specs the screen
               reads from. */}
-          {chartsFor(category.key, platformKind).map((spec) => (
+          {shownCharts(
+            chartsFor(category.key, platformKind),
+            figures.metrics,
+            ctx.workspace,
+          ).map((spec) => (
             <div key={spec.id} className="keep-together mt-5">
               <TrendPanel
                 spec={spec}

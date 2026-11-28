@@ -8,6 +8,7 @@ import { CATEGORIES, STAGE_3 } from "@/lib/reporting/categories";
 import { reportHref, resolveReportContext } from "@/lib/reporting/context";
 import { getMetrics, type ReportEntity } from "@/lib/reporting/queries";
 import { visibleMetrics } from "@/lib/reporting/month-figures";
+import { shownCategories } from "@/lib/reporting/shown";
 import { platformAsks, platformLabel } from "@/lib/reporting/platform-metrics";
 import { platformsOf } from "@/lib/reporting/platforms";
 import { createClient } from "@/lib/supabase/server";
@@ -100,8 +101,10 @@ export default async function TargetsPage({ searchParams }: PageProps<"/reportin
   // see (Nina, 3 November).
   const visible = visibleMetrics(metrics, ctx.workspace);
 
-  const groups = CATEGORIES.filter((c) => c.key !== "overview")
-    .filter((c) => !ctx.workspace.hidden_categories.includes(c.key))
+  const groups = shownCategories(
+    CATEGORIES.filter((c) => c.key !== "overview"),
+    ctx.workspace,
+  )
     .map((category) => ({
       category: category.key,
       label: category.label,

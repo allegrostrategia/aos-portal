@@ -1,6 +1,7 @@
 import "server-only";
 
 import { ENTRY_CATEGORIES } from "./categories.ts";
+import { shownCategories } from "./shown.ts";
 import { categoryCompletion, type CompletionInput } from "./completion.ts";
 import type { createAdminClient } from "@/lib/supabase/admin";
 
@@ -114,7 +115,7 @@ export async function monthIsFinished(
   };
 
   const hidden = (workspace as { hidden_categories: string[] }).hidden_categories ?? [];
-  return ENTRY_CATEGORIES.filter((c) => !hidden.includes(c.key)).every((c) => {
+  return shownCategories(ENTRY_CATEGORIES, { hidden_categories: hidden }).every((c) => {
     const { filled, total } = categoryCompletion(input, c.key);
     return total === 0 || filled === total;
   });

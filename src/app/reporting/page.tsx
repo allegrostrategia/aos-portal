@@ -35,6 +35,7 @@ import {
   categoryByKey,
 } from "@/lib/reporting/categories";
 import { reportHref, resolveReportContext } from "@/lib/reporting/context";
+import { categoryShown, shownCategories, shownCharts, shownMetrics } from "@/lib/reporting/shown";
 import { categoryCompletion, getMonthFigures } from "@/lib/reporting/month-figures";
 import { monthLabel, monthsEndingAt, shortMonthLabel } from "@/lib/reporting/months";
 import { OVERVIEW_KPIS } from "@/lib/reporting/overview";
@@ -171,7 +172,13 @@ export default async function ReportingOverviewPage({
    * the six cards and the whole chart would have been permanently blank.
    * It loads their inputs and runs the page's own `calculate()` per month.
    */
-  const trendSpecs = STAGE_3 ? (TREND_CHARTS.overview ?? []) : [];
+  // **A chart is a section's figure too** (27 November). This one is
+  // Revenue and Profit, which are Financials — so a client who does not
+  // get Financials was still shown their revenue as a line, under a
+  // heading, on the page the section was meant to be absent from.
+  const trendSpecs = STAGE_3
+    ? shownCharts(TREND_CHARTS.overview ?? [], figures.metrics, ctx.workspace)
+    : [];
   const historyMonths = STAGE_3
     ? monthsEndingAt(ctx.month.month, Math.max(12, trendMonthsNeeded("overview")))
     : [];
@@ -198,10 +205,17 @@ export default async function ReportingOverviewPage({
   // In the main platform's words: "Subscribers at month end" on a
   // channel, "Followers at month end" everywhere else (§5.2).
   const mainKind = figures.platformKind;
+  // **Only the sections they get** (27 November). The six headline
+  // figures come from five categories, and until today the grid listed
+  // all six whatever was turned off — a Followers row, for the whole
+  // year, under a report with no Social Media in it.
   const yearMetrics = platformOrdered(
-    OVERVIEW_KPIS.map((kpi) =>
-      figures.metrics.find((m) => m.key === kpi.metricKey),
-    ).filter((m): m is NonNullable<typeof m> => !!m),
+    shownMetrics(
+      OVERVIEW_KPIS.map((kpi) =>
+        figures.metrics.find((m) => m.key === kpi.metricKey),
+      ).filter((m): m is NonNullable<typeof m> => !!m),
+      ctx.workspace,
+    ),
     mainKind,
   );
   const yearRows = buildYearRows(
@@ -231,8 +245,19 @@ export default async function ReportingOverviewPage({
    */
   const named = figures.platforms.length > 1;
 
+  /**
+   * **A target on a hidden section is not a bar** (27 November).
+   *
+   * A target set before a section was turned off still has its row in
+   * `report_targets` — nothing is deleted here either — so the bars had
+   * to be asked the question the tiles were already asking. "Ad spend is
+   * at 60% of target" under a report with no Ads page was the clearest
+   * version of it.
+   */
+  const targetable = shownMetrics(figures.metrics, ctx.workspace);
+
   const targetRows = [
-    ...figures.metrics
+    ...targetable
       .filter((metric) => targets.has(`${metric.key}|`))
       .map((metric) => ({
         key: metric.key,
@@ -241,7 +266,7 @@ export default async function ReportingOverviewPage({
         target: targets.get(`${metric.key}|`) as number,
         value: figures.figure(metric.key),
       })),
-    ...figures.metrics
+    ...targetable
       .filter((metric) => metric.entity_type === "social_platform")
       .flatMap((metric) =>
         figures.byPlatform
@@ -259,9 +284,9 @@ export default async function ReportingOverviewPage({
     .slice(0, 5);
 
   // §5.1's own chart. Drawn from the figures, never from its own sums.
-  const leads = ctx.workspace.hidden_categories.includes("leads_conversions")
-    ? []
-    : leadsBySource(figures);
+  const leads = categoryShown(ctx.workspace, "leads_conversions")
+    ? leadsBySource(figures)
+    : [];
 
   const leadsCard =
     ctx.monthPublished && leads.length > 0 ? (
@@ -363,8 +388,7 @@ export default async function ReportingOverviewPage({
             const metric = figures.byKey.get(kpi.metricKey);
             if (!metric) return null;
             const category = categoryByKey(kpi.category);
-            const hidden = ctx.workspace.hidden_categories.includes(kpi.category);
-            if (hidden) return null;
+            if (!categoryShown(ctx.workspace, kpi.category)) return null;
 
             return (
               <KpiCard
@@ -721,9 +745,7 @@ function StillToFill({
   ctx: Awaited<ReturnType<typeof resolveReportContext>>;
   figures: Awaited<ReturnType<typeof getMonthFigures>>;
 }) {
-  const rows = ENTRY_CATEGORIES.filter(
-    (c) => !ctx.workspace.hidden_categories.includes(c.key),
-  ).map((category) => ({
+  const rows = shownCategories(ENTRY_CATEGORIES, ctx.workspace).map((category) => ({
     category,
     // Shared, because Offers stores its figures per offer and a month-level
     // lookup finds none of them.

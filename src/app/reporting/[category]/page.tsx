@@ -12,6 +12,7 @@ import { IconCircle, toneFor } from "@/components/reporting/icons";
 import { CATEGORY_ICONS } from "@/components/reporting/report-shell";
 import { STAGE_3, categoryBySlug } from "@/lib/reporting/categories";
 import { reportHref, resolveReportContext } from "@/lib/reporting/context";
+import { categoryShown, shownCharts } from "@/lib/reporting/shown";
 import {
   CHANGE_TONE_CLASS,
   changeTone,
@@ -96,7 +97,7 @@ export default async function CategoryReportPage({
     platform: typeof search.platform === "string" ? search.platform : undefined,
   });
 
-  if (ctx.workspace.hidden_categories.includes(category.key)) notFound();
+  if (!categoryShown(ctx.workspace, category.key)) notFound();
 
   const figures = await getMonthFigures(ctx);
   const topItems =
@@ -196,7 +197,9 @@ export default async function CategoryReportPage({
    * `report_values`, so reading them would have drawn an empty chart under
    * a confident title.
    */
-  const trendSpecs = STAGE_3 ? chartsFor(category.key, platformKind) : [];
+  const trendSpecs = STAGE_3
+    ? shownCharts(chartsFor(category.key, platformKind), figures.metrics, ctx.workspace)
+    : [];
   const historySpan = STAGE_3
     ? Math.max(12, trendMonthsNeeded(category.key, platformKind))
     : 0;
