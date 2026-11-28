@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 
+import { ENTRY_CATEGORIES } from "@/lib/reporting/categories";
 import { requireAdmin } from "@/lib/auth/member";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -666,5 +667,105 @@ export async function restoreReportClientAccess(
   // as the client is the confirmation.
   return {
     notice: `Access restored. ${contactName || "They"} can open ${businessName || "this client"} again.`,
+  };
+}
+
+/**
+ * What a client's report is made of (Nina, 27 November 2026).
+ *
+ * "Not every retainer client needs every part of the report." The nine
+ * sections become a per-client choice, ticked on their card, and a
+ * section that is off disappears rather than standing empty: no tab, no
+ * tile, no row in the year grid, no target bar, no line in "Still to
+ * fill in" and nothing out of its denominator either.
+ *
+ * **Nothing is deleted, and that is the whole promise** — the same one
+ * `hidden_categories` has made since 30 September. Every figure, target
+ * and benchmark stays exactly where it is; turning the section back on
+ * brings all of it back. Which is also why a figure PULLED into another
+ * section keeps working while its own section is off: a client without
+ * Offers still gets the right Revenue. `shown.ts` is where that line is
+ * drawn, and `shown.test.ts` is where it is held.
+ *
+ * **No migration, and none needed.** The column, the RLS policy and the
+ * guard trigger have allowed this since 30 September — Nina could
+ * already do it by typing a URL for a screen written in the second
+ * person. This is the control, where she would look for it.
+ *
+ * **Not a member's workspace.** Dom, 27 November: members are unchanged.
+ * They choose their own sections on `/reporting/settings`, which is
+ * theirs to choose, and an admin screen that could overrule it would
+ * make a member's own setting something they could lose without being
+ * told. A Server Action is a public endpoint, so that is refused here
+ * rather than only left off the screen.
+ */
+export async function saveReportSections(
+  _prev: ReportInviteState,
+  formData: FormData,
+): Promise<ReportInviteState> {
+  await requireAdmin();
+
+  const workspaceId = String(formData.get("workspace_id") ?? "").trim();
+  if (!workspaceId) return { error: "Which client?" };
+
+  const supabase = await createClient();
+  const { data: workspace, error: readError } = await supabase
+    .from("report_workspaces")
+    .select("kind, business_name, hidden_categories")
+    .eq("id", workspaceId)
+    .maybeSingle<{ kind: string; business_name: string; hidden_categories: string[] }>();
+
+  if (readError) return { error: `Couldn't read that client: ${readError.message}` };
+  if (!workspace) return { error: "That client could not be found." };
+  if (workspace.kind === "aos_member") {
+    return {
+      error: "A member chooses their own sections, on their own report settings.",
+    };
+  }
+
+  // What is SHOWN is sent, because an unticked checkbox sends nothing at
+  // all: read the other way round, an unticked box could not be told
+  // apart from a field that was never rendered.
+  const shown = new Set(formData.getAll("shown").map(String));
+  const offered = ENTRY_CATEGORIES.map((c) => c.key);
+  const hidden = offered.filter((key) => !shown.has(key));
+
+  if (hidden.length === offered.length) {
+    return { error: "Keep at least one section — a report of nothing has nothing to say." };
+  }
+
+  /**
+   * Anything hidden that this form does not offer is left alone.
+   *
+   * The nine entry sections are what the checklist holds. `Launches`
+   * and the Overview are categories too, and a stage not yet shipped
+   * would not be offered either — so writing the whole column from the
+   * boxes would quietly turn those back on. What was not asked about
+   * is not answered.
+   */
+  const untouched = workspace.hidden_categories.filter((key) => !offered.includes(key as never));
+
+  const { data: updated, error } = await supabase
+    .from("report_workspaces")
+    .update({ hidden_categories: [...new Set([...untouched, ...hidden])] })
+    .eq("id", workspaceId)
+    .select("id");
+
+  if (error) return { error: `Couldn't save that: ${error.message}` };
+  // An update refused by RLS is not an error, and a silent no-op reads
+  // exactly like success.
+  if (!updated || updated.length !== 1) {
+    return { error: "That client could not be found, so nothing was saved." };
+  }
+
+  revalidatePath("/admin/reporting");
+  revalidatePath("/reporting", "layout");
+
+  const count = offered.length - hidden.length;
+  return {
+    notice:
+      hidden.length === 0
+        ? `${workspace.business_name} gets all ${offered.length} sections.`
+        : `${workspace.business_name} gets ${count} of ${offered.length} sections. Nothing was deleted — turning one back on brings its figures back.`,
   };
 }

@@ -9,6 +9,7 @@ import {
   assignReportTeamMember,
   endReportClientAccess,
   restoreReportClientAccess,
+  saveReportSections,
   saveWorkspaceSettings,
   sendReportClientInvitation,
   setUpReportClient,
@@ -455,5 +456,71 @@ function EndFooter({
         {confirming ? labels[1] : labels[0]}
       </Button>
     </div>
+  );
+}
+
+/**
+ * What a client's report is made of (Nina, 27 November).
+ *
+ * Nine tick boxes, all on until somebody says otherwise, on the card of
+ * the client they belong to. A section turned off disappears from their
+ * report rather than standing empty — and keeps every figure in it, so
+ * this is a choice about what they are shown, never about what is kept.
+ *
+ * **Its own form, not three more fields on the one above.**
+ * `saveWorkspaceSettings` has early refusals in it — a first month
+ * moved past existing figures is the one that matters — and a save
+ * stopped by one of those would have silently dropped the sections with
+ * it. Two forms, two answers, and neither can lose the other's work.
+ *
+ * No `id` on these inputs, and none needed: each box is wrapped in its
+ * own label. The sibling forms on this screen had to be given ids
+ * carrying the workspace, because one of this page's cards per client
+ * meant `id="business_name"` appeared as many times as there are
+ * clients — see `fieldId` above.
+ */
+export function ClientSectionsForm({
+  workspaceId,
+  categories,
+  hidden,
+}: {
+  workspaceId: string;
+  categories: { key: string; label: string }[];
+  hidden: string[];
+}) {
+  const [state, action] = useActionState<ReportInviteState, FormData>(
+    saveReportSections,
+    null,
+  );
+
+  return (
+    <form action={action} className="flex flex-col gap-4">
+      <input type="hidden" name="workspace_id" value={workspaceId} />
+      <p className="text-caption text-ink/55">
+        Untick anything this client does not get. It disappears from their
+        report and from what anyone is asked to fill in — nothing is deleted,
+        and ticking it again brings every figure back exactly as it was.
+      </p>
+      <ul className="grid gap-x-6 sm:grid-cols-2">
+        {categories.map((category) => (
+          <li key={category.key}>
+            <label className="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 transition hover:bg-cream-deep">
+              {/* What is shown is sent: an unticked checkbox sends
+                  nothing, so reading "hidden" off absent boxes could not
+                  tell one from a field that was never rendered. */}
+              <input
+                type="checkbox"
+                name="shown"
+                value={category.key}
+                defaultChecked={!hidden.includes(category.key)}
+                className="size-4 accent-orange"
+              />
+              <span className="text-body text-ink">{category.label}</span>
+            </label>
+          </li>
+        ))}
+      </ul>
+      <Footer state={state} label="Save the sections" />
+    </form>
   );
 }

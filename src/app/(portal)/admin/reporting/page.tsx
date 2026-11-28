@@ -11,11 +11,14 @@ import { getReportClientData, type ReportPeriodRow } from "@/lib/admin/report-cl
 import {
   NewClientForm,
   AssignTeamForm,
+  ClientSectionsForm,
   EditWorkspaceForm,
   EndAccessForm,
   RestoreAccessForm,
   SendInvitationForm,
 } from "./forms";
+import { CATEGORIES, ENTRY_CATEGORIES } from "@/lib/reporting/categories";
+import { categoryShown } from "@/lib/reporting/shown";
 
 export const metadata: Metadata = {
   title: "Reporting clients · aOS admin",
@@ -159,6 +162,11 @@ export default async function AdminReportingPage() {
           // a list nobody reads, and the point of putting this here is that
           // a failure is seen without opening each client.
           const emailFailures = months.filter((m) => m.email_error);
+          // In tab order, like the member line's, so two cards name
+          // the same sections in the same order.
+          const turnedOff = CATEGORIES.filter((c) => !categoryShown(workspace, c.key)).map(
+            (c) => c.label,
+          );
 
           return (
             <Card key={workspace.id}>
@@ -233,6 +241,21 @@ export default async function AdminReportingPage() {
                     </dd>
                   </div>
                 ) : null}
+                {/* **What they get, said on the card** (Nina, 27
+                    November). A member's equivalent is the line above,
+                    which has been there since 9 October; this is the
+                    same sentence for the clients Allegro prepares. Only
+                    worth the space when something is off — "all nine
+                    sections" against every client is a column nobody
+                    reads. */}
+                {workspace.kind !== "aos_member" && turnedOff.length > 0 ? (
+                  <div className="min-w-60">
+                    <dt className="text-caption text-ink/55">Report sections</dt>
+                    <dd data-sections={workspace.id} className="text-body text-ink">
+                      Turned off: {turnedOff.join(", ")}
+                    </dd>
+                  </div>
+                ) : null}
                 {people && people.ended.length > 0 ? (
                   // Said on the card rather than only inside a disclosure:
                   // "why can't they open their report" is the question this
@@ -299,6 +322,30 @@ export default async function AdminReportingPage() {
                     }
                     targetHourlyRate={workspace.target_hourly_rate}
                   />
+
+                  {/* **Not on a member's card** (Dom, 27 November).
+                      Members choose their own sections on their own
+                      settings screen, and an admin control over the
+                      same column would let a member's choice be
+                      overruled without them being told. The action
+                      refuses it too — this is a public endpoint. */}
+                  {workspace.kind === "aos_member" ? null : (
+                    <div className="mt-5 border-t border-ink/8 pt-4">
+                      <h3 className="font-display text-small font-medium text-ink">
+                        What&rsquo;s in their report
+                      </h3>
+                      <div className="mt-2">
+                        <ClientSectionsForm
+                          workspaceId={workspace.id}
+                          categories={ENTRY_CATEGORIES.map((c) => ({
+                            key: c.key,
+                            label: c.label,
+                          }))}
+                          hidden={workspace.hidden_categories}
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
               </details>
 

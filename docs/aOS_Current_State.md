@@ -3,6 +3,79 @@
 
 > **Editing note (3 Sep):** several updates to this file between 1–3 Sep were reported as made and silently weren't — the edit scripts used string replacement without checking the target matched, so a stale anchor printed success and changed nothing. This file was rebuilt from the git log on 3 Sep. **Assert the anchor exists before editing this file, or rewrite it whole.**
 
+## WHERE WE ARE — 27 November 2026 (later the same day)
+
+**Each client gets only the parts of the report they need, and no
+migration was involved.** Nina: *"Not every retainer client needs every
+part of the report."* Nine tick boxes — **What's in their report** —
+under Edit details on every retainer and Chiarezza card. All nine on
+until somebody says otherwise, so nothing moved for any client who
+already exists.
+
+**The feature was about seventy per cent built, and nobody knew.**
+`report_workspaces.hidden_categories` has existed since 30 September and
+ten screens already honoured it; the RLS policy and the guard trigger
+have allowed an admin to write it the whole time. Nina could already
+have done this by typing the URL of a screen written in the second
+person. So there is no migration here, no schema change and nothing to
+apply: this is the control, where she would look for it, plus the five
+read paths that never asked.
+
+**The five that never asked**, each one a thing a client would have seen
+from a section they do not have:
+
+1. **The target bars** on the Overview. A target is not deleted when its
+   section goes, so "Renewals and upsells is at 50% of target" sat on a
+   report with no Client Experience in it.
+2. **The year grid** on the Overview, which listed all six headline
+   figures whatever was turned off — a full year of Followers under a
+   report with no Social Media.
+3. **The Overview's trend chart.** "Revenue vs profit" is declared on the
+   Overview and is two *Financials* figures, so it outlived its own
+   section.
+4. **The benchmarks screen**, both halves: the prompt asked an AI outside
+   the app for typical figures across every category, and "what is
+   stored" listed answers for sections that appear nowhere.
+5. **The Financials CSV**, which has no screen to hide behind.
+
+**One function, not an eleventh copy.** `src/lib/reporting/shown.ts` —
+`categoryShown`, `shownCategories`, `shownMetrics`, `shownCharts` — and
+every one of the ten existing `hidden_categories.includes(…)` calls now
+goes through it. Ten copies of a question is how five places came to be
+asking it and five not.
+
+**Where that filter must never go, and this is the part to remember.**
+Not into `getMonthFigures`. It is the obvious place — `visibleMetrics`
+already trims the offer-hours figures there, one list for every reader —
+and it is wrong twice: `metricEntityType` is built from that list and
+decides whether a figure is read at month level or against a row, so a
+metric missing from it stops *resolving* rather than stops *showing*;
+and figures cross sections, so a client without Offers must still get
+the right Revenue. **The figures are worked out whole, for everybody,
+every month, and this decides what is drawn.**
+
+**The test that was owed since 9 October now exists** — Offers off,
+Financials still holding the money that came in, and every worked-out
+figure in the month identical with two sections hidden. Written with
+Offers alone it proved nothing: Financials reads its revenue off the
+Actual grid and Offers its sums off the offer rows, so neither notices
+the metric list, and moving the filter into `getMonthFigures` left the
+test green. Social Media is what makes it bite — every social figure
+hangs off a platform and resolves *through* that list. Found by making
+the forbidden change and watching the test pass.
+
+**And the count reads properly at last**, which is the complaint that
+started it: three sections off is *6 of 6 done*, not *6 of 9*.
+
+**One thing found in the test harness.** `hidden_categories` is
+`report_category[]`, a user-defined enum array, and PGlite hands those
+back as the raw string `"{ads,funnels}"` where PostgREST sends
+`["ads","funnels"]`. Nothing had failed, because the app asks
+`hidden.includes("ads")` and a *string* has `.includes` too — so the
+reminder test's "a hidden section is not chased" had been passing on
+substring matching. The shim parses them now; the first caller to use
+the value as an array is what finally said so.
+
 ## WHERE WE ARE — 27 November 2026
 
 **A reporting client can now exist before their login does, and the
