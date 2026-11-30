@@ -1,7 +1,113 @@
-# aOS — current state (27 November 2026)
+# aOS — current state (30 November 2026)
 *If this chat ever needs to hand off to a fresh one: drop in this file plus `CLAUDE.md`, the Build Brief, the Training Library doc, and whatever the latest Dom Build Plan looks like (that file is now owned by Claude Code directly, not maintained here). This document is the "where we actually left off," not the full spec.*
 
 > **Editing note (3 Sep):** several updates to this file between 1–3 Sep were reported as made and silently weren't — the edit scripts used string replacement without checking the target matched, so a stale anchor printed success and changed nothing. This file was rebuilt from the git log on 3 Sep. **Assert the anchor exists before editing this file, or rewrite it whole.**
+
+## WHERE WE ARE — 30 November 2026
+
+Two pieces, both built in one pass. **Neither is pushed, and nothing has
+been applied to live** — the funnels rebuild carries two migrations, and
+Dom asked for the SQL before anything touches the live database.
+
+### Preview as client
+
+Dom: *"Nina needs to see a client's report exactly as the client sees it
+before inviting them."* `?preview=1` on any reporting URL, admin only,
+on retainer and Chiarezza workspaces.
+
+**It is not a session and nothing impersonates anybody.** It is Nina's
+own login with four answers changed on the way out of
+`resolveReportContext` — `canEdit`, `canPublish`, `showDraftState` and
+the month list. Everything else follows, because thirty screens already
+ask those four questions: the entry links, the targets screen, "Still to
+fill in", the publish controls and the DRAFT badge all go without a
+single page learning the word "preview". The read-only promise is
+therefore not a promise the feature keeps; it is the consequence of
+there being no control on the page to press.
+
+What it needed beyond that: a banner (charcoal, above the header, with
+the way out and a link to the PDF), the reply box drawn as the client
+sees it and dead, the business picker hidden (§13 — a client never sees
+a client switcher) while the workspace id still rides on every link, and
+the Financials CSV narrowed to the client's published months, which is
+the one place the filter had to be written out by hand.
+
+**One tightening it forced.** `addClientReply` now requires a `client`
+grant. Before preview, nothing but a retainer client could ever reach
+that box; preview is the first state in which an admin is shown it, and
+without the guard a stray post would have landed in the thread authored
+by Nina and typed as the client's.
+
+**And one thing found on the way.** `expectNothingAdminish` had been
+asserting `getByText("DRAFT")` since 9 October. `<Badge>` uppercases in
+CSS, so the string in the DOM is "Draft" — that assertion had never
+matched anything and would have passed on a client's page with an orange
+DRAFT label on it. Fixed; no spec failed when it was.
+
+Screenshots: `docs/nina-review/screens-preview` (Demo – Lemon Studio,
+two sections off, September taken back to draft).
+
+### Funnels are a step builder
+
+Dom: *"Today each funnel is a fixed visitors → opt-ins → purchases
+shape, but real client funnels run freebie → low-ticket offer → order
+bump → upsell → upsell."* A funnel is now an ordered list its owner
+builds: any number of steps, eight kinds, a name each, and a price on
+the four that take money (sale, order bump, upsell, downsell).
+
+**A step is an entity, which is where most of the design went.**
+`report_entities` gains `parent_entity_id` and `step_type`, and a step's
+monthly count is an ordinary `report_values` row — so the published-month
+lock, the freeze, the RLS and "retired, not deleted" all apply without
+being taught to. A table of its own would have had to re-earn all four.
+
+**The rate rule is the part that could have been plausibly wrong.** Each
+step is a share of the step before it, *except* a bump, an upsell and a
+downsell, which are take rates measured against the funnel's Sale step.
+Measured against the step above, an upsell after a bump reads 25%
+instead of 10% — a believable number about the wrong population, on a
+report nobody would query. It is one pure function
+(`calculateFunnelMonth`), and the month on screen, the chart, the year
+grid, the entry card's running totals and the PDF all read it.
+
+**What a published month keeps.** The price rule funnels have had since
+6 October moved one level down onto each paid step: captured on the first
+save of that month, later saves leave it alone, a published month never
+moves it. New with the list: a step's **order and kind are frozen into
+the carried snapshot**, because every rate is a share of the step before
+it — so dragging a step up in December would otherwise rewrite the
+percentages on an October report the client has read.
+
+**Layout, which was half the ask.** No more one wide table with a column
+per funnel. The report is a summary first (one row per funnel: name, top
+of funnel, sale conversion, revenue, sorted by revenue), then a card per
+funnel with its own picture, its own rates-over-the-year chart and its
+own year grid folded away. The entry screen is one shut card per funnel
+showing *filled in / not filled in*, with a filter past six. Measured
+rather than eyeballed: `funnels.spec.ts` builds fourteen funnels and
+asserts that neither the page nor any scroller on it overflows at desktop
+width.
+
+**Nothing is deleted.** The migration copies every funnel figure already
+entered onto a step — Dom's three (Page views → Opt-ins → Sale, with the
+existing price) always, and sales-page views, checkouts started, order
+bumps and upsells wherever a funnel actually has figures for them.
+Those last four are carried rather than dropped because dropping them
+would change a report a client has already read. The sixteen metrics
+they replace are **retired, not removed**: `report_metrics` gains a
+`retired_at` column, `getMetrics()` filters on it, and the rows stay
+because `report_values.metric_key` points at them.
+
+Demo updated with a three-funnel set including **Low-Ticket Workbook** —
+sales page → £27 workbook → bump → upsell, with no opt-in in front of it
+— which is the shape the old model could not hold at all.
+
+Screenshots: `docs/nina-review/screens-funnels`. Migration SQL:
+`supabase/migrations/20261130100000_a_funnel_step_is_a_thing.sql` and
+`20261130100100_a_funnel_is_the_steps_it_has.sql`. **Two files because
+Postgres will not let a new enum value be used in the transaction that
+adds it**, and both `supabase db push` and the test harness run each
+migration file as one transaction.
 
 ## WHERE WE ARE — 27 November 2026 (later the same day)
 
