@@ -10,6 +10,7 @@ import { reportHref, resolveReportContext, reportSearch }
 import { getMetrics, type ReportEntity } from "@/lib/reporting/queries";
 import { visibleMetrics } from "@/lib/reporting/month-figures";
 import { shownCategories } from "@/lib/reporting/shown";
+import { entityIsListed } from "@/lib/reporting/funnel-steps";
 import { platformAsks, platformLabel } from "@/lib/reporting/platform-metrics";
 import { platformsOf } from "@/lib/reporting/platforms";
 import { createClient } from "@/lib/supabase/server";
@@ -155,6 +156,22 @@ export default async function TargetsPage({ searchParams }: PageProps<"/reportin
                 thisMonth: thisMonth.get(key(metric.key, p.id)) ?? null,
               }));
           }
+
+          /**
+           * **Not a target per funnel step** (30 November).
+           *
+           * `funnels_step_count` hangs off a step, and a step is not one
+           * of the client's things — it belongs inside a funnel. Offered
+           * one row each, Marcella's twelve funnels would fill this
+           * screen with forty-two boxes called "Freebie page" and
+           * "Bump: audio", which is the readability problem the funnel
+           * rebuild exists to remove, moved onto a different screen.
+           *
+           * A target for a funnel is a thing somebody might want; when
+           * it is asked for it will be a target on the funnel, not on
+           * each of its steps.
+           */
+          if (!entityIsListed(metric.entity_type)) return [];
 
           return entitiesByType(metric.entity_type).map((entity) => ({
             metric,

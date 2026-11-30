@@ -291,3 +291,22 @@ export interface FunnelWithSteps {
   steps: FunnelStep[];
   result: FunnelMonthResult;
 }
+
+/**
+ * Is this the kind of entity a screen should list?
+ *
+ * **A funnel step is not one of the client's things.** Offers, funnels,
+ * ad campaigns and social platforms are the things they set up and can
+ * be shown a list of; a step belongs *inside* a funnel and is only ever
+ * read through the funnel that holds it.
+ *
+ * Asked as a rule rather than written out at each call site because
+ * getting it wrong is not cosmetic: a client with twelve funnels of
+ * three or four steps each would be offered forty-two targets, one per
+ * step, in place of twelve. `funnel-steps-not-listed.spec.ts` walks
+ * every screen that lists entities and asserts a step is on none of
+ * them.
+ */
+export function entityIsListed(entityType: string | null | undefined): boolean {
+  return entityType !== "funnel_step";
+}

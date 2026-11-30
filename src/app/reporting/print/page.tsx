@@ -343,7 +343,11 @@ export default async function ReportPrintPage({
 
       {/* --- every section ------------------------------------------- */}
       {sections.map(({ category, figuresShown, notes }) => (
-        <section key={category.key} className="mb-9">
+        // Named in the markup so a test can ask which section a figure
+        // is in — `funnel-steps-not-listed.spec.ts` allows a funnel
+        // step inside the Funnels section of the document and nowhere
+        // else in it.
+        <section key={category.key} data-section={category.key} className="mb-9">
           <h2 className="font-display text-heading font-medium text-ink">{category.label}</h2>
 
           {figuresShown.length > 0 ? (
