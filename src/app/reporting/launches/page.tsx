@@ -7,7 +7,8 @@ import { ReportShell } from "@/components/reporting/report-shell";
 import { Card, Eyebrow, SectionTitle } from "@/components/ui/card";
 import { buttonClasses } from "@/components/ui/button";
 import { STAGE_4 } from "@/lib/reporting/categories";
-import { reportHref, resolveReportContext } from "@/lib/reporting/context";
+import { reportHref, resolveReportContext, reportSearch }
+  from "@/lib/reporting/context";
 import { launchRange } from "@/lib/reporting/launch-dates";
 import { launchSummary } from "@/lib/reporting/launch-figures";
 import { getLaunch, getLaunches } from "@/lib/reporting/launch-queries";
@@ -39,10 +40,7 @@ export default async function LaunchesPage({
   if (!STAGE_4) notFound();
 
   const search = await searchParams;
-  const ctx = await resolveReportContext({
-    workspace: typeof search.workspace === "string" ? search.workspace : undefined,
-    month: typeof search.month === "string" ? search.month : undefined,
-  });
+  const ctx = await resolveReportContext(reportSearch(search));
 
   const launches = await getLaunches(ctx.workspace.id);
 

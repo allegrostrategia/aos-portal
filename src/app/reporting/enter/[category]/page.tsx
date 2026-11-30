@@ -36,7 +36,8 @@ import {
   SHIPPED_CATEGORIES,
   categoryBySlug,
 } from "@/lib/reporting/categories";
-import { reportHref, resolveReportContext } from "@/lib/reporting/context";
+import { reportHref, resolveReportContext, reportSearch }
+  from "@/lib/reporting/context";
 import { categoryShown, shownCategories } from "@/lib/reporting/shown";
 import { savedNotice } from "@/lib/reporting/saved-notice";
 import { monthLabel } from "@/lib/reporting/months";
@@ -77,11 +78,7 @@ export default async function EnterCategoryPage({
   const category = categoryBySlug(slug);
   if (!category || !category.entry) notFound();
 
-  const ctx = await resolveReportContext({
-    workspace: typeof search.workspace === "string" ? search.workspace : undefined,
-    month: typeof search.month === "string" ? search.month : undefined,
-    platform: typeof search.platform === "string" ? search.platform : undefined,
-  });
+  const ctx = await resolveReportContext(reportSearch(search));
 
   // A retainer client has no entry screen at all (§2: they view and comment).
   // Sent to the report rather than shown a refusal — the refusal would be
@@ -714,7 +711,9 @@ export default async function EnterCategoryPage({
       {ledger ? (
         <p className="text-small text-ink/70">
           <a
-            href={`/reporting/export/financials?workspace=${ctx.workspace.id}&month=${ctx.month.month}`}
+            href={`/reporting/export/financials?workspace=${ctx.workspace.id}&month=${ctx.month.month}${
+              ctx.previewAs ? "&preview=1" : ""
+            }`}
             className="text-ink underline underline-offset-2"
           >
             Download {ctx.month.month.slice(0, 4)} as a CSV

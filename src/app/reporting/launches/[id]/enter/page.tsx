@@ -11,7 +11,8 @@ import { SavedBanner } from "@/components/reporting/saved-banner";
 import { Card, SectionTitle } from "@/components/ui/card";
 import { buttonClasses } from "@/components/ui/button";
 import { STAGE_4 } from "@/lib/reporting/categories";
-import { reportHref, resolveReportContext } from "@/lib/reporting/context";
+import { reportHref, resolveReportContext, reportSearch }
+  from "@/lib/reporting/context";
 import { getLaunch } from "@/lib/reporting/launch-queries";
 import { launchIsLocked, launchLastDay } from "@/lib/reporting/locked";
 
@@ -34,10 +35,7 @@ export default async function EnterLaunchPage({
 
   const { id } = await params;
   const search = await searchParams;
-  const ctx = await resolveReportContext({
-    workspace: typeof search.workspace === "string" ? search.workspace : undefined,
-    month: typeof search.month === "string" ? search.month : undefined,
-  });
+  const ctx = await resolveReportContext(reportSearch(search));
 
   // §2: a retainer client has no entry screen at all.
   if (!ctx.canEdit) redirect(reportHref(`/reporting/launches/${id}`, ctx));

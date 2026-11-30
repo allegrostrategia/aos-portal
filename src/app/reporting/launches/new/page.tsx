@@ -4,7 +4,8 @@ import { notFound, redirect } from "next/navigation";
 import { LaunchForm } from "@/components/reporting/launch-form";
 import { ReportShell } from "@/components/reporting/report-shell";
 import { STAGE_4 } from "@/lib/reporting/categories";
-import { reportHref, resolveReportContext } from "@/lib/reporting/context";
+import { reportHref, resolveReportContext, reportSearch }
+  from "@/lib/reporting/context";
 import { suggestedConversionRate } from "@/lib/reporting/launch-queries";
 import { createClient } from "@/lib/supabase/server";
 
@@ -26,10 +27,7 @@ export default async function NewLaunchPage({
   if (!STAGE_4) notFound();
 
   const search = await searchParams;
-  const ctx = await resolveReportContext({
-    workspace: typeof search.workspace === "string" ? search.workspace : undefined,
-    month: typeof search.month === "string" ? search.month : undefined,
-  });
+  const ctx = await resolveReportContext(reportSearch(search));
 
   // §2: a retainer client views and comments. Sent to the list rather
   // than shown a refusal — explaining a screen that is not theirs to

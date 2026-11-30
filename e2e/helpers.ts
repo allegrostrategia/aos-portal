@@ -134,7 +134,13 @@ export async function expectNothingAdminish(page: Page) {
   await expect(page.getByRole("link", { name: /enter data/i })).toHaveCount(0);
   await expect(page.getByText(/still to fill in/i)).toHaveCount(0);
   await expect(page.getByRole("button", { name: /publish this month/i })).toHaveCount(0);
-  await expect(page.getByText("DRAFT", { exact: true })).toHaveCount(0);
+  // **"Draft", not "DRAFT".** `<Badge>` uppercases in CSS, so the string
+  // in the DOM — which is what a text locator reads — is the one the
+  // component writes. This assertion was spelled the way the screen
+  // looks for seven weeks and therefore never matched anything: it would
+  // have passed on a client's page with an orange DRAFT label on it.
+  // Found on 30 November by a preview test that expected it to be there.
+  await expect(page.getByText("Draft", { exact: true })).toHaveCount(0);
 }
 
 /**

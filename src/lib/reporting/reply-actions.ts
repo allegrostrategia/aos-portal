@@ -49,7 +49,30 @@ export async function addClientReply(
   if (!workspace) return { error: "You don't have access to that report." };
 
   const grant = reportUser.grants.find((g) => g.workspace_id === workspaceId);
-  const authorName = grant?.display_name ?? reportUser.name ?? "The client";
+
+  /**
+   * **The client's own, and nobody else's** (30 November).
+   *
+   * Until "Preview as client" existed, nothing could reach this but a
+   * retainer client: the box renders only where `canEdit` is false, and
+   * an admin's is always true. Preview is the first state in which Nina
+   * is shown that box, and the old `?? reportUser.name` fallback would
+   * have let a stray post land in the thread authored by her and typed
+   * as the client's — a line in the conversation that nobody said. The
+   * component disables the form; this is the half that holds if it
+   * doesn't.
+   *
+   * It refuses a team member too. Elize has no box either, and her half
+   * of this conversation is the strategist's note.
+   */
+  if (grant?.role !== "client") {
+    return {
+      error:
+        "A reply belongs to the client whose report it is, and this login isn't theirs. Nothing was sent.",
+    };
+  }
+
+  const authorName = grant.display_name;
 
   const supabase = await createClient();
   const { error } = await supabase.from("report_notes").insert({

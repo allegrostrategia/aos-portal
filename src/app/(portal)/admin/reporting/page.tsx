@@ -197,6 +197,22 @@ export default async function AdminReportingPage() {
                   >
                     Open report
                   </Link>
+                  {/* **"Before inviting them" is the moment she asked
+                      for** (Nina, 30 November), so it is on the card the
+                      invitation is sent from and not only inside the
+                      report. Not on a member's: they are not a client
+                      Allegro prepares a report for, and
+                      `resolveReportContext` ignores the parameter there
+                      anyway (see `previewing`). */}
+                  {workspace.kind === "aos_member" ? null : (
+                    <Link
+                      href={`/reporting?workspace=${workspace.id}&preview=1`}
+                      data-preview={workspace.id}
+                      className={buttonClasses("secondary", "sm")}
+                    >
+                      Preview as client
+                    </Link>
+                  )}
                 </div>
               </div>
 

@@ -1,6 +1,7 @@
 import { financialsCsv } from "@/lib/reporting/financials-csv";
 import { getExpenseLedger } from "@/lib/reporting/expense-queries";
 import { getSalesLedger } from "@/lib/reporting/sales-queries";
+import { getPublishedMonths } from "@/lib/reporting/queries";
 import { resolveReportContext } from "@/lib/reporting/context";
 import { categoryShown } from "@/lib/reporting/shown";
 
@@ -23,6 +24,7 @@ export async function GET(request: Request) {
   const ctx = await resolveReportContext({
     workspace: url.searchParams.get("workspace") ?? undefined,
     month: url.searchParams.get("month") ?? undefined,
+    preview: url.searchParams.get("preview") ?? undefined,
   });
 
   // **Not a section they do not have** (27 November). The link to this
@@ -40,15 +42,37 @@ export async function GET(request: Request) {
     getExpenseLedger(ctx.workspace.id),
   ]);
 
+  /**
+   * **The only part of a preview that this file has to do itself.**
+   *
+   * Everywhere else, "as the client sees it" falls out of `canEdit`
+   * being false — but this route reads the ledger, and the ledger's own
+   * policies gate `report_sales` and `report_expenses` on
+   * `report_can_read_month`. So a client's download holds their
+   * published months and Nina's holds every month, and a preview that
+   * handed her the draft ones would be a preview of a file that does
+   * not exist. The rows themselves are not month-gated — a row is a
+   * client or an offer, not a month — so they stay.
+   *
+   * Only in preview, and only on a retainer: a self-serve client reads
+   * every month of their own, so there is nothing to narrow.
+   */
+  const asClient =
+    ctx.previewAs !== null && ctx.workspace.kind === "retainer"
+      ? new Set(await getPublishedMonths(ctx.workspace.id))
+      : null;
+  const theirs = <T extends { month: string }>(cells: T[]): T[] =>
+    asClient ? cells.filter((cell) => asClient.has(cell.month)) : cells;
+
   const year = ctx.month.month.slice(0, 4);
   const csv = financialsCsv({
     businessName: ctx.workspace.business_name,
     year,
     rows: ledger.rows,
-    actuals: ledger.actuals,
-    forecasts: ledger.forecasts,
+    actuals: theirs(ledger.actuals),
+    forecasts: theirs(ledger.forecasts),
     categories: expenses.categories,
-    expenses: expenses.expenses,
+    expenses: theirs(expenses.expenses),
   });
 
   // The name is what it will be called in somebody's downloads folder a

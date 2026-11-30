@@ -34,7 +34,8 @@ import {
   STAGE_5,
   categoryByKey,
 } from "@/lib/reporting/categories";
-import { reportHref, resolveReportContext } from "@/lib/reporting/context";
+import { reportHref, resolveReportContext, reportSearch }
+  from "@/lib/reporting/context";
 import { categoryShown, shownCategories, shownCharts, shownMetrics } from "@/lib/reporting/shown";
 import { categoryCompletion, getMonthFigures } from "@/lib/reporting/month-figures";
 import { monthLabel, monthsEndingAt, shortMonthLabel } from "@/lib/reporting/months";
@@ -58,10 +59,7 @@ export default async function ReportingOverviewPage({
   searchParams,
 }: PageProps<"/reporting">) {
   const search = await searchParams;
-  const ctx = await resolveReportContext({
-    workspace: typeof search.workspace === "string" ? search.workspace : undefined,
-    month: typeof search.month === "string" ? search.month : undefined,
-  });
+  const ctx = await resolveReportContext(reportSearch(search));
 
   // **Decision 10: a month that is not out yet is a holding screen, and
   // only that.** Before the figures are fetched, so a draft is not even
@@ -687,6 +685,7 @@ export default async function ReportingOverviewPage({
                 workspaceId={ctx.workspace.id}
                 month={ctx.month.month}
                 monthLabel={ctx.month.label}
+                preview={ctx.previewAs !== null}
               />
             </>
           ) : null}

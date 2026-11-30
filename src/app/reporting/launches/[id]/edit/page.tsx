@@ -10,7 +10,8 @@ import { SavedBanner } from "@/components/reporting/saved-banner";
 import { LaunchCoverField } from "@/components/reporting/launch-cover-field";
 import { buttonClasses } from "@/components/ui/button";
 import { STAGE_4 } from "@/lib/reporting/categories";
-import { reportHref, resolveReportContext } from "@/lib/reporting/context";
+import { reportHref, resolveReportContext, reportSearch }
+  from "@/lib/reporting/context";
 import { getLaunch } from "@/lib/reporting/launch-queries";
 import { launchIsLocked, launchLastDay } from "@/lib/reporting/locked";
 import { signLaunchCover } from "@/lib/reporting/launch-cover";
@@ -39,10 +40,7 @@ export default async function EditLaunchPage({
 
   const { id } = await params;
   const search = await searchParams;
-  const ctx = await resolveReportContext({
-    workspace: typeof search.workspace === "string" ? search.workspace : undefined,
-    month: typeof search.month === "string" ? search.month : undefined,
-  });
+  const ctx = await resolveReportContext(reportSearch(search));
 
   if (!ctx.canEdit) redirect(reportHref(`/reporting/launches/${id}`, ctx));
 

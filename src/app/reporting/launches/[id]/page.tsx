@@ -21,7 +21,8 @@ import { StageTimeline } from "@/components/reporting/stage-timeline";
 import { Card, SectionTitle } from "@/components/ui/card";
 import { buttonClasses } from "@/components/ui/button";
 import { STAGE_4 } from "@/lib/reporting/categories";
-import { reportHref, resolveReportContext } from "@/lib/reporting/context";
+import { reportHref, resolveReportContext, reportSearch }
+  from "@/lib/reporting/context";
 import { formatValue } from "@/lib/reporting/format";
 import {
   adFigures,
@@ -63,10 +64,7 @@ export default async function LaunchPage({
 
   const { id } = await params;
   const search = await searchParams;
-  const ctx = await resolveReportContext({
-    workspace: typeof search.workspace === "string" ? search.workspace : undefined,
-    month: typeof search.month === "string" ? search.month : undefined,
-  });
+  const ctx = await resolveReportContext(reportSearch(search));
 
   const detail = await getLaunch(id);
   // Not found and not theirs are the same answer, deliberately — §13 says

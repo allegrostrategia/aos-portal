@@ -5,7 +5,8 @@ import { ReportShell } from "@/components/reporting/report-shell";
 import { SavedBanner } from "@/components/reporting/saved-banner";
 import { BusinessForm, SectionsForm } from "@/components/reporting/settings-forms";
 import { ENTRY_CATEGORIES, STAGE_5 } from "@/lib/reporting/categories";
-import { reportHref, resolveReportContext } from "@/lib/reporting/context";
+import { reportHref, resolveReportContext, reportSearch }
+  from "@/lib/reporting/context";
 import { formatValue } from "@/lib/reporting/format";
 import type { ReportEntity } from "@/lib/reporting/queries";
 import { createClient } from "@/lib/supabase/server";
@@ -34,10 +35,7 @@ export default async function ReportSettingsPage({
   if (!STAGE_5) notFound();
 
   const search = await searchParams;
-  const ctx = await resolveReportContext({
-    workspace: typeof search.workspace === "string" ? search.workspace : undefined,
-    month: typeof search.month === "string" ? search.month : undefined,
-  });
+  const ctx = await resolveReportContext(reportSearch(search));
 
   if (!ctx.canEdit) redirect(reportHref("/reporting", ctx));
 

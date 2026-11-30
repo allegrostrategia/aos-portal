@@ -5,7 +5,8 @@ import { ReportShell } from "@/components/reporting/report-shell";
 import { BenchmarksForm } from "@/components/reporting/benchmarks-form";
 import { Card, SectionTitle } from "@/components/ui/card";
 import { STAGE_3 } from "@/lib/reporting/categories";
-import { reportHref, resolveReportContext } from "@/lib/reporting/context";
+import { reportHref, resolveReportContext, reportSearch }
+  from "@/lib/reporting/context";
 import { formatValue } from "@/lib/reporting/format";
 import { getBenchmarks, getMetrics } from "@/lib/reporting/queries";
 import { createClient } from "@/lib/supabase/server";
@@ -31,10 +32,7 @@ export default async function BenchmarksPage({
   if (!STAGE_3) notFound();
 
   const search = await searchParams;
-  const ctx = await resolveReportContext({
-    workspace: typeof search.workspace === "string" ? search.workspace : undefined,
-    month: typeof search.month === "string" ? search.month : undefined,
-  });
+  const ctx = await resolveReportContext(reportSearch(search));
 
   if (!ctx.canEdit) redirect(reportHref("/reporting", ctx));
 

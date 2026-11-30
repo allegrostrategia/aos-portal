@@ -5,6 +5,7 @@ import { Badge, Eyebrow } from "@/components/ui/card";
 import { signOut } from "@/lib/auth/actions";
 import { SHIPPED_CATEGORIES, type CategoryKey } from "@/lib/reporting/categories";
 import { shownCategories } from "@/lib/reporting/shown";
+import { PreviewBanner } from "./preview-banner";
 import { ReportIcon, type ReportIconName } from "./icons";
 import type { SectionState } from "@/lib/reporting/completion";
 import { reportHref, type ReportContext } from "@/lib/reporting/context";
@@ -81,6 +82,13 @@ export function ReportShell({
 }) {
   return (
     <>
+      {/* **Above the header, not in it** — and therefore above the
+          business name, the month picker and every tab. A preview you
+          have to scroll to notice is a preview you forget you are in,
+          and this one changes what the screen is telling you. Draws
+          nothing in an ordinary request. */}
+      <PreviewBanner ctx={ctx} path={path} />
+
       <header className="relative border-b border-ink/8 bg-cream">
         {/* **The clip belongs to the picture, not to the header** (Nina,
             3 November: on the live site you cannot switch month or
@@ -142,6 +150,7 @@ export function ReportShell({
                 {platforms && platforms.chosen && platforms.all.length > 1 ? (
                   <PlatformPicker ctx={ctx} path={path} {...platforms} />
                 ) : null}
+                <PreviewToggle ctx={ctx} path={path} />
                 {actions}
                 <SignOut />
               </div>
@@ -158,6 +167,35 @@ export function ReportShell({
         {children}
       </main>
     </>
+  );
+}
+
+/**
+ * "Preview as client", beside the month picker.
+ *
+ * The way in, on every report page rather than only on the admin card —
+ * because the question "would I send this?" is asked while reading it,
+ * and walking back to /admin/reporting to ask it is how a check stops
+ * being made.
+ *
+ * Draws nothing for anyone but an admin, nothing once she is already
+ * previewing (the banner's "Exit preview" is the pair to this), and
+ * nothing on a member's workspace. `previewing()` refuses all three on
+ * the way in as well, so this is the affordance and not the rule.
+ */
+function PreviewToggle({ ctx, path }: { ctx: ReportContext; path: string }) {
+  if (!ctx.reportUser.isAdmin) return null;
+  if (ctx.previewAs) return null;
+  if (ctx.workspace.kind === "aos_member") return null;
+
+  return (
+    <Link
+      href={reportHref(path, ctx, { preview: true })}
+      data-preview-toggle={ctx.workspace.id}
+      className="rounded-full border border-ink/15 bg-card px-3.5 py-1.5 text-small text-ink/75 transition hover:border-ink/30 hover:text-ink"
+    >
+      Preview as client
+    </Link>
   );
 }
 
@@ -631,7 +669,14 @@ function MonthPicker({ ctx, path }: { ctx: ReportContext; path: string }) {
           </span>
           <Arrow direction="down" className="size-3.5 opacity-60" />
         </summary>
-        <ul className="absolute right-0 z-20 mt-2 max-h-72 w-52 overflow-y-auto rounded-2xl border border-ink/10 bg-card p-1.5 shadow-lift">
+        {/* Named in the markup so a test can read which months this
+            reader is offered without matching on a dropdown's shape.
+            The business picker below is the same `<details>`/`<ul>`, and
+            its options carry a month too. */}
+        <ul
+          data-month-options
+          className="absolute right-0 z-20 mt-2 max-h-72 w-52 overflow-y-auto rounded-2xl border border-ink/10 bg-card p-1.5 shadow-lift"
+        >
           {ctx.month.options.map((option) => (
             <li key={option.month}>
               <Link

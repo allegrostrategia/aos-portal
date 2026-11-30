@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getPublishedMonths, getWorkspace, type ReportWorkspace } from "./queries.ts";
 import { resolveMonth, type MonthView } from "./months.ts";
 import { canEdit, canPublish } from "./access.ts";
+import { PREVIEW_ON, PREVIEW_PARAM, previewing, previewName, previewNote } from "./preview.ts";
 
 /**
  * Which business, which month, and what this person may do — resolved once.
@@ -43,6 +44,19 @@ export interface ReportContext {
   showWorkspacePicker: boolean;
   /** Everything this login may open, which RLS has already filtered. */
   choices: { id: string; business_name: string }[];
+  /**
+   * Nina reading this with the client's rules on (`?preview=1`).
+   *
+   * Null in every ordinary request, which is why no screen has to know
+   * about it: the four flags above have already been answered as the
+   * client would get them, and a page that asks `ctx.canEdit` is
+   * asking the right question either way. The pages read this to draw
+   * the banner and the way out, and `replies.tsx` reads it to show the
+   * client's reply box without a working send.
+   *
+   * See `preview.ts` for why this is not a session.
+   */
+  previewAs: { name: string; note: string | null } | null;
   /**
    * The social platform `?platform=` asked for, unresolved.
    *
@@ -84,7 +98,13 @@ export async function getVisibleWorkspaces(): Promise<
  * confirms the other workspace exists.
  */
 export async function resolveReportContext(
-  searchParams: { workspace?: string; month?: string; platform?: string },
+  searchParams: {
+    workspace?: string;
+    month?: string;
+    platform?: string;
+    /** `?preview=1` — admin only, and only on a client's workspace. */
+    preview?: string;
+  },
   today = new Date().toISOString().slice(0, 10),
 ): Promise<ReportContext> {
   const reportUser = await requireReportUser();
@@ -112,7 +132,18 @@ export async function resolveReportContext(
     isAdmin: reportUser.isAdmin,
   };
 
-  const mayEdit = canEdit(access);
+  // **Resolved before `canEdit`, because it is what decides it.** Nina's
+  // ask of 30 November: see the report with the client's rules on. Every
+  // flag below is then computed from an answer of false, so the entry
+  // links, the publish controls, the draft badge and the unpublished
+  // months all go without a single screen learning the word "preview".
+  const preview = previewing({
+    isAdmin: reportUser.isAdmin,
+    kind: workspace.kind,
+    asked: searchParams.preview,
+  });
+
+  const mayEdit = preview ? false : canEdit(access);
 
   // A retainer client is offered their published months and no others. An
   // editor sees every month, because drafts are what they are working on,
@@ -127,25 +158,114 @@ export async function resolveReportContext(
     workspace,
     month,
     canEdit: mayEdit,
-    canPublish: canPublish(access),
+    canPublish: preview ? false : canPublish(access),
     monthPublished: !restricted || (allowed ?? []).includes(month.month),
     showDraftState: mayEdit,
-    showWorkspacePicker: choices.length > 1,
+    // **Never in a preview**, however many businesses she can open.
+    // §13: a client user must not see a client switcher or any sign
+    // that other clients exist — so a preview that carried hers would
+    // be showing her the one thing the rule exists to prevent. The
+    // workspace is still on every link; see `reportHref`.
+    showWorkspacePicker: preview ? false : choices.length > 1,
     choices,
+    previewAs: preview
+      ? {
+          name: previewName({
+            clientName: await clientDisplayName(workspace.id),
+            pendingName: workspace.pending_client_name,
+            businessName: workspace.business_name,
+          }),
+          note: previewNote(workspace.kind),
+        }
+      : null,
     platformRequested: searchParams.platform ?? null,
+  };
+}
+
+/**
+ * The name of the person who reads this report, or null if nobody does yet.
+ *
+ * Only asked while previewing, so an ordinary request pays nothing for it.
+ * `report_access.display_name` rather than `auth.users`: those rows are not
+ * readable under RLS, which is the reason that column exists at all.
+ *
+ * A revoked grant is excluded. A client whose access was ended is the
+ * record of somebody who used to read it, and naming them on a banner
+ * about what a current client sees would be the wrong name.
+ */
+async function clientDisplayName(workspaceId: string): Promise<string | null> {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("report_access")
+    .select("display_name")
+    .eq("workspace_id", workspaceId)
+    .eq("role", "client")
+    .is("revoked_at", null)
+    .order("created_at")
+    .limit(1)
+    .returns<{ display_name: string }[]>();
+
+  return data?.[0]?.display_name ?? null;
+}
+
+/**
+ * The four things the context reads out of a page's `searchParams`.
+ *
+ * Written once because it had been written thirteen times — once per
+ * route, each one a `typeof x === "string" ? x : undefined` ladder — and
+ * `?preview=1` had to be added to every one of them. The next parameter
+ * should not be a thirteen-file change, and a route that forgets one is
+ * a route where a feature silently does nothing (which is how this
+ * codebase lost a day to a missing publication entry).
+ *
+ * Next hands a repeated query parameter as an array. There is no screen
+ * where `?month=a&month=b` means anything, so a repeat is treated as
+ * absent rather than as the first of them — "ambiguous" and "not asked"
+ * lead to the same fallback and it is the harmless one.
+ */
+export function reportSearch(
+  search: Record<string, string | string[] | undefined>,
+): { workspace?: string; month?: string; platform?: string; preview?: string } {
+  const one = (key: string): string | undefined => {
+    const value = search[key];
+    return typeof value === "string" ? value : undefined;
+  };
+
+  return {
+    workspace: one("workspace"),
+    month: one("month"),
+    platform: one("platform"),
+    preview: one("preview"),
   };
 }
 
 /** Keeps `?workspace=` and `?month=` on every link without retyping them. */
 export function reportHref(
   path: string,
-  ctx: Pick<ReportContext, "workspace" | "month"> & { showWorkspacePicker?: boolean },
-  overrides: { month?: string; workspace?: string; platform?: string | null } = {},
+  ctx: Pick<ReportContext, "workspace" | "month"> & {
+    showWorkspacePicker?: boolean;
+    previewAs?: ReportContext["previewAs"];
+  },
+  overrides: {
+    month?: string;
+    workspace?: string;
+    platform?: string | null;
+    /** `false` builds the way out of a preview; omitted carries it. */
+    preview?: boolean;
+  } = {},
 ): string {
   const params = new URLSearchParams();
   // Only carried when there is a choice to preserve — a client with one
   // business gets clean URLs with nothing in them to fiddle with.
-  const workspace = overrides.workspace ?? (ctx.showWorkspacePicker ? ctx.workspace.id : null);
+  //
+  // **Or when previewing**, which is the one state where those two
+  // things come apart: the picker is hidden because the client has no
+  // such control, but Nina can open several businesses, so a link
+  // without the id would land her on whichever is first — somebody
+  // else's report, under a banner naming this client.
+  const workspace =
+    overrides.workspace ??
+    (ctx.showWorkspacePicker || ctx.previewAs != null ? ctx.workspace.id : null);
   if (workspace) params.set("workspace", workspace);
 
   const month = overrides.month ?? ctx.month.month;
@@ -154,6 +274,18 @@ export function reportHref(
   // Only Social Media's two screens pass one, and only when the client
   // has more than one platform — so every other URL stays as it was.
   if (overrides.platform) params.set("platform", overrides.platform);
+
+  // **Carried by every link, because this is the only place links are
+  // built.** A preview you fall out of by clicking a tab is not a
+  // preview of anything — and `?preview=1` surviving one hop and not
+  // the next would be the kind of half-state that reads as a bug in the
+  // page you landed on. `preview: false` is the way out, and the banner
+  // is the only caller that passes it.
+  // `!= null` on purpose: most callers pass the whole context, but a few
+  // pass a hand-built `{ workspace, month }` that has no such field, and
+  // "nobody told me" means the same thing here as "not previewing".
+  const preview = overrides.preview ?? ctx.previewAs != null;
+  if (preview) params.set(PREVIEW_PARAM, PREVIEW_ON);
 
   const query = params.toString();
   return query ? `${path}?${query}` : path;

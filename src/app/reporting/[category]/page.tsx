@@ -11,7 +11,8 @@ import { Card, SectionTitle } from "@/components/ui/card";
 import { IconCircle, toneFor } from "@/components/reporting/icons";
 import { CATEGORY_ICONS } from "@/components/reporting/report-shell";
 import { STAGE_3, categoryBySlug } from "@/lib/reporting/categories";
-import { reportHref, resolveReportContext } from "@/lib/reporting/context";
+import { reportHref, resolveReportContext, reportSearch }
+  from "@/lib/reporting/context";
 import { categoryShown, shownCharts } from "@/lib/reporting/shown";
 import {
   CHANGE_TONE_CLASS,
@@ -91,11 +92,7 @@ export default async function CategoryReportPage({
   const category = categoryBySlug(slug);
   if (!category || category.key === "overview") notFound();
 
-  const ctx = await resolveReportContext({
-    workspace: typeof search.workspace === "string" ? search.workspace : undefined,
-    month: typeof search.month === "string" ? search.month : undefined,
-    platform: typeof search.platform === "string" ? search.platform : undefined,
-  });
+  const ctx = await resolveReportContext(reportSearch(search));
 
   if (!categoryShown(ctx.workspace, category.key)) notFound();
 
@@ -878,7 +875,9 @@ export default async function CategoryReportPage({
       {category.key === "financials" ? (
         <p className="mt-6 text-small text-ink/70">
           <a
-            href={`/reporting/export/financials?workspace=${ctx.workspace.id}&month=${ctx.month.month}`}
+            href={`/reporting/export/financials?workspace=${ctx.workspace.id}&month=${ctx.month.month}${
+              ctx.previewAs ? "&preview=1" : ""
+            }`}
             className="text-ink underline underline-offset-2"
           >
             Download {ctx.month.month.slice(0, 4)} as a CSV

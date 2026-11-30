@@ -25,7 +25,9 @@ import {
   revenueByOffer,
 } from "@/lib/reporting/chart-data";
 import { ENTRY_CATEGORIES, STAGE_3, STAGE_4 } from "@/lib/reporting/categories";
-import { reportHref, resolveReportContext } from "@/lib/reporting/context";
+import { PreviewBanner } from "@/components/reporting/preview-banner";
+import { reportHref, resolveReportContext, reportSearch }
+  from "@/lib/reporting/context";
 import { getEntityHistory, getFigureHistory } from "@/lib/reporting/figure-history";
 import { buildYearRows, calendarYear } from "@/lib/reporting/year-table";
 import { platformOrdered } from "@/lib/reporting/platform-metrics";
@@ -81,10 +83,7 @@ export default async function ReportPrintPage({
   searchParams,
 }: PageProps<"/reporting/print">) {
   const search = await searchParams;
-  const ctx = await resolveReportContext({
-    workspace: typeof search.workspace === "string" ? search.workspace : undefined,
-    month: typeof search.month === "string" ? search.month : undefined,
-  });
+  const ctx = await resolveReportContext(reportSearch(search));
 
   // A month they cannot read is not a month they can print.
   if (!ctx.monthPublished && !ctx.canEdit) {
@@ -252,6 +251,18 @@ export default async function ReportPrintPage({
           h2 { break-after: avoid; }
         }
       `}</style>
+
+      {/* **The PDF is previewable too** (Nina, 30 November: "include the
+          PDF"). The document below is already exactly what the client
+          downloads — `monthPublished` and `shownCategories` decide it —
+          so the only thing preview adds here is saying so, and the way
+          back. `print:hidden`, so the printed page is the client's. */}
+      <PreviewBanner
+        ctx={ctx}
+        path="/reporting/print"
+        showPdf={false}
+        className="-mx-8 mb-8"
+      />
 
       <div className="no-print mb-8 rounded-lg border border-ink/15 bg-lemon/25 px-4 py-3">
         <p className="text-small text-ink/80">

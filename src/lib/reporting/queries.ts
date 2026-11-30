@@ -54,6 +54,14 @@ export interface ReportWorkspace {
   benchmark_main_offers: string | null;
   benchmark_country: string | null;
   hidden_categories: CategoryKey[];
+  /**
+   * The client an invitation is waiting for, before they have a login.
+   *
+   * Read by the preview banner, which is the one screen that has to name
+   * a client who does not exist as a user yet — "before inviting them" is
+   * the moment Nina asked for it (30 November).
+   */
+  pending_client_name: string | null;
 }
 
 export interface ReportEntity {

@@ -5,7 +5,8 @@ import { ReportShell } from "@/components/reporting/report-shell";
 import { Card, SectionTitle } from "@/components/ui/card";
 import { TargetsForm, type TargetRow } from "@/components/reporting/targets-form";
 import { CATEGORIES, STAGE_3 } from "@/lib/reporting/categories";
-import { reportHref, resolveReportContext } from "@/lib/reporting/context";
+import { reportHref, resolveReportContext, reportSearch }
+  from "@/lib/reporting/context";
 import { getMetrics, type ReportEntity } from "@/lib/reporting/queries";
 import { visibleMetrics } from "@/lib/reporting/month-figures";
 import { shownCategories } from "@/lib/reporting/shown";
@@ -35,10 +36,7 @@ export default async function TargetsPage({ searchParams }: PageProps<"/reportin
   if (!STAGE_3) notFound();
 
   const search = await searchParams;
-  const ctx = await resolveReportContext({
-    workspace: typeof search.workspace === "string" ? search.workspace : undefined,
-    month: typeof search.month === "string" ? search.month : undefined,
-  });
+  const ctx = await resolveReportContext(reportSearch(search));
 
   if (!ctx.canEdit) redirect(reportHref("/reporting", ctx));
 

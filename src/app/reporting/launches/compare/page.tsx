@@ -6,7 +6,8 @@ import { ReportShell } from "@/components/reporting/report-shell";
 import { Card, SectionTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { STAGE_4 } from "@/lib/reporting/categories";
-import { reportHref, resolveReportContext } from "@/lib/reporting/context";
+import { reportHref, resolveReportContext, reportSearch }
+  from "@/lib/reporting/context";
 import { formatValue } from "@/lib/reporting/format";
 import { launchSummary, stageFigures } from "@/lib/reporting/launch-figures";
 import { getLaunch, getLaunches, type LaunchDetail } from "@/lib/reporting/launch-queries";
@@ -76,10 +77,7 @@ export default async function CompareLaunchesPage({
   if (!STAGE_4) notFound();
 
   const search = await searchParams;
-  const ctx = await resolveReportContext({
-    workspace: typeof search.workspace === "string" ? search.workspace : undefined,
-    month: typeof search.month === "string" ? search.month : undefined,
-  });
+  const ctx = await resolveReportContext(reportSearch(search));
 
   // Decision 11: the team's screen. A client who reaches it by URL is
   // sent to their own list rather than shown a refusal.
