@@ -82,7 +82,11 @@ export async function computeCarried(
       // Media's rates are worked out from different figures depending
       // on it, so a kind corrected in December would otherwise move a
       // number on a September report the client has already read.
-      .select("id, name, campaign_goal, price, platform_kind")
+      //
+      // **And a funnel step's order and kind, since 30 November**: a
+      // step's rate is a share of the step before it, so reordering a
+      // funnel in December would rewrite October's percentages.
+      .select("id, name, campaign_goal, price, platform_kind, sort_order, step_type")
       .eq("workspace_id", workspaceId)
       .returns<
         {
@@ -91,6 +95,8 @@ export async function computeCarried(
           campaign_goal: string | null;
           price: number | string | null;
           platform_kind: string | null;
+          sort_order: number | null;
+          step_type: string | null;
         }[]
       >(),
     // **What the forecast says about the months after this one** (Dom,

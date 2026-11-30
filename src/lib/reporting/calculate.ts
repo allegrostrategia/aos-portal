@@ -545,60 +545,22 @@ export function calculateOffer(
   };
 }
 
-export interface FunnelMonth {
-  id: string;
-  name: string;
-  linkedOfferId: string | null;
-  landingPageViews: Figure;
-  optIns: Figure;
-  salesPageViews: Figure;
-  checkoutsStarted: Figure;
-  purchases: Figure;
-  orderBumps: Figure;
-  upsells: Figure;
-  /**
-   * The linked offer's price **as captured with this month**, not as it
-   * stands now. A price rise in November must not move October's revenue
-   * on a report the client was sent in October (Dom, 6 October).
-   */
-  priceAtMonth: Figure;
-}
-
 /**
- * One funnel's worked-out figures for a month.
+ * **Funnels no longer have figures of their own** (30 November).
  *
- * Revenue is a dash, never a zero, when there is no captured price or no
- * linked offer — §4, and Dom's rule of 5 October. Zero would read as "this
- * funnel earned nothing", which is a different and usually untrue claim.
+ * `FunnelMonth` and `calculateFunnel` lived here: one funnel's views,
+ * opt-ins and purchases, and the eight rates read off them. A funnel is
+ * now an ordered list of steps its owner builds, so a rate is a share of
+ * the step before it — which is not a shape this file can express, and
+ * is `calculateFunnelMonth` in `funnel-steps.ts` instead.
+ *
+ * Both were removed rather than left unused: an exported function that
+ * still computes the retired metrics is a trap for whoever reaches for
+ * it next, and the figures it was reading are now carried on the steps.
+ * The block above that works the same metrics out at month level is
+ * left alone — it writes keys nothing displays, because `getMetrics()`
+ * filters retired rows out of the list every screen reads.
  */
-export function calculateFunnel(funnel: FunnelMonth): CalcResults {
-  const revenue = funnels.revenue(funnel.purchases, funnel.priceAtMonth);
-  return {
-    funnels_opt_in_rate: funnels.optInRate(funnel.optIns, funnel.landingPageViews),
-    funnels_sales_page_conversion: funnels.salesPageConversion(
-      funnel.purchases,
-      funnel.salesPageViews,
-    ),
-    funnels_checkout_completion: funnels.checkoutCompletion(
-      funnel.purchases,
-      funnel.checkoutsStarted,
-    ),
-    funnels_overall_conversion: funnels.overallConversion(
-      funnel.purchases,
-      funnel.landingPageViews,
-    ),
-    funnels_order_bump_take_rate: funnels.orderBumpTakeRate(
-      funnel.orderBumps,
-      funnel.purchases,
-    ),
-    funnels_upsell_take_rate: funnels.upsellTakeRate(funnel.upsells, funnel.purchases),
-    funnels_funnel_revenue: revenue,
-    funnels_revenue_per_visitor: funnels.revenuePerVisitor(
-      revenue,
-      funnel.landingPageViews,
-    ),
-  };
-}
 
 /**
  * Every offer with its own worked-out figures.

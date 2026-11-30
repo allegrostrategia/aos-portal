@@ -31,6 +31,22 @@ requireLocalStack();
 /** Type into the first figure on the screen, whatever that screen is. */
 async function fillSomething(page: Page) {
   const box = page.locator('main input[inputmode="decimal"]:not([disabled])').first();
+
+  /**
+   * **Funnels is one shut card per funnel since 30 November**, so there
+   * is nothing on screen to type into until one is open. Opening it is
+   * part of the first save on that screen rather than a workaround: it
+   * is what the person does.
+   *
+   * Conditional, and deliberately not a `slug === "funnels"` branch —
+   * the next screen that folds itself away should be covered by this
+   * test without it being edited again.
+   */
+  if (!(await box.isVisible().catch(() => false))) {
+    const card = page.locator("[data-funnel-card] > summary").first();
+    if (await card.count()) await card.click();
+  }
+
   await expect(box, "a figure to type into").toBeVisible();
   await box.fill("7");
 }

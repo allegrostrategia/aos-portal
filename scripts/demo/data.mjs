@@ -270,30 +270,88 @@ export function emailMonth(index, total) {
   };
 }
 
-/** The two funnels, each a descending chain with its own conversion. */
+/**
+ * The demo's funnels, as the lists of steps they now are (30 November).
+ *
+ * Three, and the third is the point: **Low-Ticket Workbook** is the
+ * shape the rebuild was asked for — a sales page, a £27 thing, an order
+ * bump and an upsell, with no opt-in in front of it — which the old
+ * fixed views → opt-ins → purchases model could not hold at all.
+ *
+ * Each step carries `of`, the share of the step it follows, and the
+ * paid ones carry a price. The take rates (bump, upsell) are shares of
+ * the Sale step, which is what `calculateFunnelMonth` measures them
+ * against — so the figures here and the percentages on the report are
+ * the same arithmetic read twice.
+ */
 export const FUNNELS = [
-  { name: "Free Masterclass Funnel", offer: "Group Programme", views: 3_400, optIn: 0.41, buy: 0.052, price: 250 },
-  { name: "Lead Magnet → VIP Day", offer: "VIP Day", views: 1_900, optIn: 0.34, buy: 0.027, price: 1_500 },
+  {
+    name: "Free Masterclass Funnel",
+    offer: "Group Programme",
+    views: 3_400,
+    steps: [
+      { name: "Masterclass page", type: "page_views" },
+      { name: "Registered", type: "opt_ins", of: 0.41 },
+      { name: "Watched live", type: "other", of: 0.58 },
+      { name: "Group Programme", type: "sale", of: 0.09, price: 250 },
+    ],
+  },
+  {
+    name: "Lead Magnet → VIP Day",
+    offer: "VIP Day",
+    views: 1_900,
+    steps: [
+      { name: "Lead magnet page", type: "page_views" },
+      { name: "Downloaded", type: "opt_ins", of: 0.34 },
+      { name: "Call booked", type: "call_booked", of: 0.12 },
+      { name: "VIP Day", type: "sale", of: 0.22, price: 1_500 },
+    ],
+  },
+  {
+    name: "Low-Ticket Workbook",
+    offer: null,
+    views: 5_200,
+    steps: [
+      { name: "Sales page", type: "page_views" },
+      { name: "£27 workbook", type: "sale", of: 0.031, price: 27 },
+      // Measured against the sale above, not against each other.
+      { name: "Bump: audio training", type: "order_bump", ofSale: 0.38, price: 12 },
+      { name: "Upsell: 1:1 audit", type: "upsell", ofSale: 0.11, price: 150 },
+    ],
+  },
 ];
 
-export function funnelMonth(funnel, index, total) {
-  const seed = `${funnel.name}:${index}`;
+/**
+ * One month of one funnel: a count per step.
+ *
+ * A take-rate step is a share of the funnel's Sale step, everything
+ * else a share of the step before it — the same rule the app applies
+ * when it draws the rates, so the demo cannot show a percentage the
+ * code would not produce.
+ */
+export function funnelStepMonth(funnel, index, total) {
   const t = index / (total - 1);
-  const views = round(jitter(`${seed}:v`, funnel.views * (0.75 + 0.5 * t), 0.15));
-  const optIns = round(views * jitter(`${seed}:o`, funnel.optIn, 0.09));
-  const salesViews = round(optIns * jitter(`${seed}:sp`, 0.62, 0.1));
-  const checkouts = round(salesViews * jitter(`${seed}:co`, 0.18, 0.15));
-  const purchases = Math.max(0, round(checkouts * jitter(`${seed}:p`, 0.42, 0.18)));
-  return {
-    funnels_landing_page_views: views,
-    funnels_opt_ins: optIns,
-    funnels_sales_page_views: salesViews,
-    funnels_checkouts_started: checkouts,
-    funnels_purchases: purchases,
-    funnels_order_bumps_taken: round(purchases * jitter(`${seed}:ob`, 0.3, 0.3)),
-    funnels_upsells_taken: round(purchases * jitter(`${seed}:up`, 0.16, 0.4)),
-    funnels_offer_price_at_month: funnel.price,
-  };
+  const seed = `${funnel.name}:${index}`;
+
+  const counts = {};
+  let previous = null;
+  let sale = null;
+
+  for (const step of funnel.steps) {
+    let value;
+    if (previous === null) {
+      value = round(jitter(`${seed}:${step.name}`, funnel.views * (0.75 + 0.5 * t), 0.15));
+    } else if (step.ofSale !== undefined) {
+      value = Math.max(0, round((sale ?? 0) * jitter(`${seed}:${step.name}`, step.ofSale, 0.25)));
+    } else {
+      value = Math.max(0, round(previous * jitter(`${seed}:${step.name}`, step.of, 0.12)));
+    }
+    counts[step.name] = value;
+    if (step.type === "sale" && sale === null) sale = value;
+    previous = value;
+  }
+
+  return counts;
 }
 
 /**

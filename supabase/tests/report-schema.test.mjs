@@ -101,12 +101,34 @@ await check("no calc metric is missing its formula", async () =>
 // so LinkedIn stops being asked for saves and YouTube counts watch time
 // (`docs/reporting/platform-metric-sets.md`, approved by Nina 16 Nov).
 //
-// **The seed holds 198 of them**; the other two are seeded by migrations
-// of their own, which is why this number is not the generator's. The
-// count is the point either way: a metric that silently fails to seed is
-// a field that never appears on a screen.
+// **The seed holds 198 of them**; the rest are seeded by migrations of
+// their own, which is why this number is not the generator's. The count
+// is the point either way: a metric that silently fails to seed is a
+// field that never appears on a screen.
 await check("anyone signed in reads the metric list", async () =>
-  (await count(RETAINER, `select count(*)::int c from public.report_metrics`)) === 211);
+  (await count(RETAINER, `select count(*)::int c from public.report_metrics`)) === 213);
+
+/**
+ * And sixteen of them are retired (30 November).
+ *
+ * The funnel step builder replaced §5.5's fixed three-plus-four with
+ * `funnels_step_count`, and a replaced metric is retired rather than
+ * dropped: `report_values.metric_key` points here, so dropping the row
+ * would take a year of a client's figures with it.
+ *
+ * Asserted as a number for the reason above it: a retirement that
+ * silently does not apply is a field that goes on being asked for
+ * after it has been replaced, which reads as the new feature being
+ * half-built.
+ */
+await check("the metrics the step builder replaced are retired, not gone", async () =>
+  (await count(RETAINER,
+    `select count(*)::int c from public.report_metrics where retired_at is not null`)) === 16);
+
+await check("and every one of them is a funnel metric", async () =>
+  (await count(RETAINER,
+    `select count(*)::int c from public.report_metrics
+      where retired_at is not null and category <> 'funnels'`)) === 0);
 
 // And the eighteen are all on Social Media, all per platform: a figure
 // seeded with no entity type would be stored once a month and silently

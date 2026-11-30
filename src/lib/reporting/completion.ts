@@ -115,7 +115,21 @@ const ASKED_ONCE = "client_experience_clients_at_start_opening";
  * So Social Media is counted the way Offers and Ads are: a core figure
  * counts as filled when EVERY live platform has it.
  */
-const ROW_BACKED = new Set(["offer", "funnel", "ad_campaign", "social_platform"]);
+/**
+ * **`funnel_step` replaced `funnel` on 30 November**, when a funnel
+ * stopped having figures of its own. Its core metric is now
+ * `funnels_step_count`, which hangs off a step — so "every live row has
+ * it" means every step of every funnel, and a funnel whose bump is
+ * blank is not a finished section. `funnel` is left out rather than
+ * kept beside it: nothing is stored against a funnel any more, so a
+ * category counted by it would owe nothing and tick itself.
+ */
+const ROW_BACKED = new Set([
+  "offer",
+  "funnel_step",
+  "ad_campaign",
+  "social_platform",
+]);
 
 export function categoryCompletion(
   figures: CompletionInput,

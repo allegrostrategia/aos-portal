@@ -1,15 +1,24 @@
 /**
- * Funnels (§5.5), and the price a month keeps.
+ * Funnels as a step builder (Dom, 30 November), driven through the real
+ * actions against the real policies.
  *
- * Funnel revenue is purchases × the linked offer's price, and the price
- * moves — so the month captures one and holds on to it. Dom's rules,
- * 6 October, driven here through the real actions against real policies:
+ * The file this replaces tested the price a funnel month keeps. That
+ * rule has not changed — it has moved one level down, onto each paid
+ * step — so it is still most of what is here:
  *
- *   1. captured on the first save of that funnel month;
+ *   1. captured on the first save of that step's month;
  *   2. later saves leave it alone — **December must not rewrite June**;
  *   3. a published month never changes it, by any route;
- *   4. the correction is a button, on unpublished months only;
- *   5. pointing the funnel at another offer takes the new price.
+ *   4. the correction is a button, on unpublished months only.
+ *
+ * Rule 5 is gone, deliberately: pointing a funnel at a different offer
+ * used to move the price, because the offer's price WAS the funnel's.
+ * A paid step carries its own now, which is the whole point of a funnel
+ * that sells a £27 workbook, a £12 bump and a £150 audit.
+ *
+ * Plus the three things the list itself can get wrong: the order, which
+ * every rate is a share of; who may change it; and what happens to a
+ * step somebody takes out.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -18,18 +27,22 @@ import "./hooks.mjs";
 import { createTestDatabase, asMember } from "./pglite.mjs";
 import { configure } from "./stubs/supabase-server.mjs";
 
-const { saveFunnel, saveFunnelMonth, useCurrentOfferPrice, retireFunnel } = await import(
-  "../../src/lib/reporting/funnel-actions.ts"
-);
-const { saveOffer } = await import("../../src/lib/reporting/offer-actions.ts");
+const { saveFunnel } = await import("../../src/lib/reporting/funnel-actions.ts");
+const {
+  saveFunnelStep,
+  removeFunnelStep,
+  moveFunnelStep,
+  saveFunnelStepMonth,
+  useCurrentStepPrice,
+} = await import("../../src/lib/reporting/funnel-step-actions.ts");
 const { publishMonth } = await import("../../src/lib/reporting/note-actions.ts");
 const { resolveReportContext } = await import("../../src/lib/reporting/context.ts");
 const { getMonthFigures } = await import("../../src/lib/reporting/month-figures.ts");
-const { calculateFunnel } = await import("../../src/lib/reporting/calculate.ts");
 
 const NINA = "11111111-1111-1111-1111-111111111111";
 const CLIENT = "22222222-2222-2222-2222-222222222222";
 const JUN = "2026-06-01";
+const JUL = "2026-07-01";
 const DEC = "2026-12-01";
 
 const db = await createTestDatabase();
@@ -59,317 +72,423 @@ const form = (fields) => {
 };
 const rows = async (sql) => (await asMember(db, NINA, () => db.query(sql))).rows;
 
-const entityId = async (type, name) =>
+const funnelId = async (name) =>
   (
     await rows(`select id from public.report_entities
-                 where workspace_id = '${WS}' and entity_type = '${type}' and name = '${name}'`)
+                 where workspace_id = '${WS}' and entity_type = 'funnel' and name = '${name}'`)
   )[0].id;
 
-const capturedPrice = async (funnelId, month) => {
+const stepId = async (funnel, name) =>
+  (
+    await rows(`select s.id from public.report_entities s
+                  join public.report_entities p on p.id = s.parent_entity_id
+                 where s.workspace_id = '${WS}' and s.entity_type = 'funnel_step'
+                   and s.name = '${name}' and p.name = '${funnel}'`)
+  )[0].id;
+
+const stepOrder = async (funnel) =>
+  (
+    await rows(`select s.name from public.report_entities s
+                  join public.report_entities p on p.id = s.parent_entity_id
+                 where p.name = '${funnel}' and s.active
+                 order by s.sort_order`)
+  ).map((r) => r.name);
+
+const capturedPrice = async (id, month) => {
   const found = await rows(`
     select value::float v from public.report_values
      where workspace_id = '${WS}' and month = '${month}'
-       and metric_key = 'funnels_offer_price_at_month' and entity_id = '${funnelId}'`);
+       and metric_key = 'funnels_step_price_at_month' and entity_id = '${id}'`);
   return found[0]?.v ?? null;
 };
 
-const setOfferPrice = (offerId, price) =>
-  as(NINA, () =>
-    saveOffer(
-      null,
-      form({
-        workspace_id: WS,
-        offer_id: offerId,
-        name: "Signature programme",
-        price,
-        pricing_model: "one_off",
-        hourly_cost: 40,
-      }),
-    ),
-  );
+const countOf = async (id, month) => {
+  const found = await rows(`
+    select value::float v from public.report_values
+     where workspace_id = '${WS}' and month = '${month}'
+       and metric_key = 'funnels_step_count' and entity_id = '${id}'`);
+  return found[0]?.v ?? null;
+};
 
-let offerId;
-let funnelId;
+/** The month as a reader of the report sees it. */
+const funnelsOn = async (month) => {
+  configure(db, NINA);
+  const ctx = await resolveReportContext({ workspace: WS, month: month.slice(0, 7) }, "2027-01-15");
+  const figures = await getMonthFigures(ctx);
+  return figures.funnelRows;
+};
 
-test("a funnel is linked to one of this client's offers, and nobody else's", async () => {
-  await as(NINA, () =>
-    saveOffer(
-      null,
-      form({
-        workspace_id: WS,
-        name: "Signature programme",
-        price: 500,
-        pricing_model: "one_off",
-        hourly_cost: 40,
-      }),
-    ),
-  );
-  offerId = await entityId("offer", "Signature programme");
+// ---------------------------------------------------------------------------
+// Building the list
+// ---------------------------------------------------------------------------
 
-  const created = await as(NINA, () =>
-    saveFunnel(null, form({ workspace_id: WS, name: "Webinar funnel", linked_offer_id: offerId })),
-  );
-  assert.equal(created?.error, undefined, created?.error);
-  funnelId = await entityId("funnel", "Webinar funnel");
+let SOVEREIGN;
+let PAGE;
+let SALE;
+let BUMP;
 
-  const refused = await as(NINA, () =>
-    saveFunnel(
-      null,
-      form({
-        workspace_id: WS,
-        name: "Borrowed",
-        linked_offer_id: "00000000-0000-0000-0000-00000000dead",
-      }),
-    ),
-  );
-  assert.match(refused?.error ?? "", /not one of this client's/);
+test("Nina builds a funnel out of steps", async () => {
+  // Marcella's shape, which the model this replaces could not hold:
+  // a page, a low-ticket offer, a bump on its checkout.
+  await as(NINA, () => saveFunnel(null, form({ workspace_id: WS, name: "Sovereign Femme" })));
+  SOVEREIGN = await funnelId("Sovereign Femme");
+
+  for (const [name, step_type, price] of [
+    ["Freebie page", "page_views", ""],
+    ["£27 workbook", "sale", "27"],
+    ["Bump: audio", "order_bump", "12"],
+  ]) {
+    const result = await as(NINA, () =>
+      saveFunnelStep(
+        null,
+        form({ workspace_id: WS, funnel_id: SOVEREIGN, name, step_type, price }),
+      ),
+    );
+    assert.equal(result?.error, undefined, result?.error);
+  }
+
+  assert.deepEqual(await stepOrder("Sovereign Femme"), [
+    "Freebie page",
+    "£27 workbook",
+    "Bump: audio",
+  ]);
+
+  PAGE = await stepId("Sovereign Femme", "Freebie page");
+  SALE = await stepId("Sovereign Femme", "£27 workbook");
+  BUMP = await stepId("Sovereign Femme", "Bump: audio");
 });
 
-test("rule 1: the first save captures the price as it stands", async () => {
+test("a step that is not paid for carries no price", async () => {
+  // Not cosmetic: a price on an opt-in would produce revenue from a
+  // step where nobody paid anything.
+  const [row] = await rows(`select price from public.report_entities where id = '${PAGE}'`);
+  assert.equal(row.price, null);
+});
+
+test("changing a step's kind to an unpaid one takes its price away", async () => {
+  // Otherwise the step stops producing revenue while still carrying the
+  // number that produced it — a state somebody would later find and
+  // reasonably call a bug.
+  await as(NINA, () =>
+    saveFunnelStep(
+      null,
+      form({
+        workspace_id: WS,
+        funnel_id: SOVEREIGN,
+        step_id: BUMP,
+        name: "Bump: audio",
+        step_type: "other",
+        price: "12",
+      }),
+    ),
+  );
+  let [row] = await rows(`select price from public.report_entities where id = '${BUMP}'`);
+  assert.equal(row.price, null);
+
+  // Put it back for the rest of the file.
+  await as(NINA, () =>
+    saveFunnelStep(
+      null,
+      form({
+        workspace_id: WS,
+        funnel_id: SOVEREIGN,
+        step_id: BUMP,
+        name: "Bump: audio",
+        step_type: "order_bump",
+        price: "12",
+      }),
+    ),
+  );
+  [row] = await rows(`select price::float p from public.report_entities where id = '${BUMP}'`);
+  assert.equal(row.p, 12);
+});
+
+test("two funnels may each have a step of the same name", async () => {
+  // The old unique rule was one name per (client, type), which for
+  // steps would mean one funnel in the whole client could have a
+  // "Sales page".
+  await as(NINA, () => saveFunnel(null, form({ workspace_id: WS, name: "Second funnel" })));
+  const second = await funnelId("Second funnel");
   const result = await as(NINA, () =>
-    saveFunnelMonth(
+    saveFunnelStep(
+      null,
+      form({ workspace_id: WS, funnel_id: second, name: "Freebie page", step_type: "page_views" }),
+    ),
+  );
+  assert.equal(result?.error, undefined, result?.error);
+});
+
+test("but not twice in the same funnel", async () => {
+  const result = await as(NINA, () =>
+    saveFunnelStep(
+      null,
+      form({
+        workspace_id: WS,
+        funnel_id: SOVEREIGN,
+        name: "Freebie page",
+        step_type: "page_views",
+      }),
+    ),
+  );
+  assert.match(result?.error ?? "", /already has a step called/);
+});
+
+test("a step cannot be put in another client's funnel", async () => {
+  const result = await as(NINA, () =>
+    saveFunnelStep(
+      null,
+      form({
+        workspace_id: WS,
+        funnel_id: "00000000-0000-0000-0000-000000000000",
+        name: "Nope",
+        step_type: "page_views",
+      }),
+    ),
+  );
+  assert.match(result?.error ?? "", /not one of this client's/);
+});
+
+// ---------------------------------------------------------------------------
+// The order, which every rate is a share of
+// ---------------------------------------------------------------------------
+
+test("a step moves, and the one it passes moves with it", async () => {
+  // **Swapped, not renumbered.** A renumber that half-applied would
+  // leave two steps claiming the same place, and the page would then
+  // order them by name — silently changing every rate below.
+  await as(NINA, () =>
+    moveFunnelStep(null, form({ workspace_id: WS, step_id: BUMP, direction: "up" })),
+  );
+  assert.deepEqual(await stepOrder("Sovereign Femme"), [
+    "Freebie page",
+    "Bump: audio",
+    "£27 workbook",
+  ]);
+
+  await as(NINA, () =>
+    moveFunnelStep(null, form({ workspace_id: WS, step_id: BUMP, direction: "down" })),
+  );
+  assert.deepEqual(await stepOrder("Sovereign Femme"), [
+    "Freebie page",
+    "£27 workbook",
+    "Bump: audio",
+  ]);
+});
+
+test("the first step cannot move up", async () => {
+  const result = await as(NINA, () =>
+    moveFunnelStep(null, form({ workspace_id: WS, step_id: PAGE, direction: "up" })),
+  );
+  assert.match(result?.error ?? "", /already first/);
+  assert.deepEqual(await stepOrder("Sovereign Femme"), [
+    "Freebie page",
+    "£27 workbook",
+    "Bump: audio",
+  ]);
+});
+
+// ---------------------------------------------------------------------------
+// The month, and the price it keeps
+// ---------------------------------------------------------------------------
+
+test("rule 1: the first save captures each paid step's price", async () => {
+  const result = await as(NINA, () =>
+    saveFunnelStepMonth(
       null,
       form({
         workspace_id: WS,
         month: JUN,
-        [`v:funnels_landing_page_views:${funnelId}`]: 1000,
-        [`v:funnels_opt_ins:${funnelId}`]: 200,
-        [`v:funnels_purchases:${funnelId}`]: 10,
+        [`c:${PAGE}`]: "4000",
+        [`c:${SALE}`]: "100",
+        [`c:${BUMP}`]: "40",
       }),
     ),
   );
   assert.equal(result?.error, undefined, result?.error);
-  assert.match(result?.notice ?? "", /price was captured/i);
 
-  assert.equal(await capturedPrice(funnelId, JUN), 500);
+  assert.equal(await capturedPrice(SALE, JUN), 27);
+  assert.equal(await capturedPrice(BUMP, JUN), 12);
+  assert.equal(await capturedPrice(PAGE, JUN), null, "an unpaid step captures nothing");
 });
 
 test("rule 2: December does not rewrite June", async () => {
-  // The price rises, and June is corrected afterwards — the case that
-  // would have gone wrong if the price were captured on every save.
-  await setOfferPrice(offerId, 800);
-
-  const result = await as(NINA, () =>
-    saveFunnelMonth(
+  // The price goes up, and June is re-saved to fix a typo. June keeps
+  // the price it was worked out at.
+  await as(NINA, () =>
+    saveFunnelStep(
       null,
       form({
         workspace_id: WS,
-        month: JUN,
-        [`v:funnels_purchases:${funnelId}`]: 11,
+        funnel_id: SOVEREIGN,
+        step_id: SALE,
+        name: "£27 workbook",
+        step_type: "sale",
+        price: "47",
       }),
     ),
   );
-  assert.equal(result?.error, undefined, result?.error);
 
-  assert.equal(await capturedPrice(funnelId, JUN), 500, "June keeps the price it was sold at");
+  await as(NINA, () =>
+    saveFunnelStepMonth(null, form({ workspace_id: WS, month: JUN, [`c:${SALE}`]: "101" })),
+  );
 
-  const [purchases] = await rows(`
-    select value::float v from public.report_values
-     where workspace_id = '${WS}' and month = '${JUN}'
-       and metric_key = 'funnels_purchases' and entity_id = '${funnelId}'`);
-  assert.equal(purchases.v, 11, "and the correction itself did land");
+  assert.equal(await capturedPrice(SALE, JUN), 27, "June's price is June's");
+  assert.equal(await countOf(SALE, JUN), 101, "and the correction landed");
 });
 
 test("a later month captures the new price, which is the point", async () => {
   await as(NINA, () =>
-    saveFunnelMonth(
-      null,
-      form({
-        workspace_id: WS,
-        month: DEC,
-        [`v:funnels_landing_page_views:${funnelId}`]: 2000,
-        [`v:funnels_purchases:${funnelId}`]: 5,
-      }),
-    ),
+    saveFunnelStepMonth(null, form({ workspace_id: WS, month: JUL, [`c:${SALE}`]: "80" })),
   );
-
-  assert.equal(await capturedPrice(funnelId, DEC), 800);
-  assert.equal(await capturedPrice(funnelId, JUN), 500, "and June is still June");
+  assert.equal(await capturedPrice(SALE, JUL), 47);
 });
 
 test("revenue uses each month's own price", async () => {
-  configure(db, NINA);
-  const june = await getMonthFigures(
-    await resolveReportContext({ workspace: WS, month: "2026-06" }, "2027-01-02"),
-  );
-  const december = await getMonthFigures(
-    await resolveReportContext({ workspace: WS, month: "2026-12" }, "2027-01-02"),
-  );
+  const june = await funnelsOn(JUN);
+  const sovereign = june.find((f) => f.name === "Sovereign Femme");
+  // 101 × £27 + 40 × £12
+  assert.equal(sovereign.result.revenue, 101 * 27 + 40 * 12);
 
-  const junePrice = calculateFunnel(june.funnelRows[0]);
-  const decPrice = calculateFunnel(december.funnelRows[0]);
+  const july = (await funnelsOn(JUL)).find((f) => f.name === "Sovereign Femme");
+  assert.equal(july.result.revenue, 80 * 47);
+});
 
-  assert.equal(junePrice.funnels_funnel_revenue, 5500, "11 × £500");
-  assert.equal(decPrice.funnels_funnel_revenue, 4000, "5 × £800");
+test("a bump's rate is a share of the sales, not of the step above it", async () => {
+  // The assertion this whole rebuild turns on. Measured against the
+  // step above, this would read 1% of 4000 page views — a believable
+  // number about the wrong population.
+  const june = (await funnelsOn(JUN)).find((f) => f.name === "Sovereign Femme");
+  const bump = june.result.rows.find((row) => row.step.name === "Bump: audio");
+
+  assert.equal(bump.rate, (40 / 101) * 100);
+  assert.equal(bump.rateOf.name, "£27 workbook");
 });
 
 test("rule 4: the button takes the current price, on an unpublished month", async () => {
   const result = await as(NINA, () =>
-    useCurrentOfferPrice(null, form({ workspace_id: WS, month: JUN, funnel_id: funnelId })),
+    useCurrentStepPrice(null, form({ workspace_id: WS, month: JUN, step_id: SALE })),
   );
   assert.equal(result?.error, undefined, result?.error);
-  assert.equal(await capturedPrice(funnelId, JUN), 800, "a deliberate correction");
-
-  // Put June back where it was, for the publish test below.
-  await setOfferPrice(offerId, 500);
-  await as(NINA, () =>
-    useCurrentOfferPrice(null, form({ workspace_id: WS, month: JUN, funnel_id: funnelId })),
-  );
-  assert.equal(await capturedPrice(funnelId, JUN), 500);
-  await setOfferPrice(offerId, 800);
+  assert.equal(await capturedPrice(SALE, JUN), 47);
 });
 
 test("rule 3: once June is published, nothing moves its price", async () => {
   await as(NINA, () => publishMonth(null, form({ workspace_id: WS, month: JUN })));
 
-  // The button.
-  const button = await as(NINA, () =>
-    useCurrentOfferPrice(null, form({ workspace_id: WS, month: JUN, funnel_id: funnelId })),
-  );
-  assert.match(button?.error ?? "", /published month keeps the price/i);
-  assert.equal(await capturedPrice(funnelId, JUN), 500);
-
-  // An ordinary re-save.
   await as(NINA, () =>
-    saveFunnelMonth(
-      null,
-      form({ workspace_id: WS, month: JUN, [`v:funnels_purchases:${funnelId}`]: 12 }),
-    ),
-  );
-  assert.equal(await capturedPrice(funnelId, JUN), 500);
-
-  // And changing the linked offer.
-  await as(NINA, () =>
-    saveOffer(
+    saveFunnelStep(
       null,
       form({
         workspace_id: WS,
-        name: "Second offer",
-        price: 2000,
-        pricing_model: "one_off",
-        hourly_cost: 40,
+        funnel_id: SOVEREIGN,
+        step_id: SALE,
+        name: "£27 workbook",
+        step_type: "sale",
+        price: "97",
       }),
     ),
   );
-  const second = await entityId("offer", "Second offer");
-  await as(NINA, () =>
-    saveFunnel(
-      null,
-      form({
-        workspace_id: WS,
-        funnel_id: funnelId,
-        name: "Webinar funnel",
-        linked_offer_id: second,
-        month: JUN,
-      }),
-    ),
+
+  const result = await as(NINA, () =>
+    useCurrentStepPrice(null, form({ workspace_id: WS, month: JUN, step_id: SALE })),
   );
-  assert.equal(await capturedPrice(funnelId, JUN), 500, "a published June is a published June");
+  assert.match(result?.error ?? "", /published month keeps the price/);
+  assert.equal(await capturedPrice(SALE, JUN), 47, "and it did not move");
 });
 
-test("rule 5: a different offer on an unpublished month takes its price", async () => {
-  const first = await entityId("offer", "Signature programme");
+test("and the figures are held by the screen, not by the database", async () => {
+  /**
+   * **Nina passes the published-month guard, on purpose**, and this
+   * test exists so that is written down somewhere other than a comment.
+   *
+   * `guard_report_published_month` returns early for
+   * `is_portal_admin()` — she is the only person who can unpublish, so
+   * locking her out of her own published month would be a trap. The
+   * lock is a route, not a permission (`locked.ts`): her entry screen
+   * goes read-only with everybody else's, which `funnels.spec.ts`
+   * checks in a browser, and the way through is unpublish → fix →
+   * republish, which emails the client that it changed.
+   *
+   * What does NOT move is the price, and that is `decidePrice` rather
+   * than any policy — so a write that gets through by any route still
+   * cannot change what the month was worked out at.
+   */
   const result = await as(NINA, () =>
-    saveFunnel(
-      null,
-      form({
-        workspace_id: WS,
-        funnel_id: funnelId,
-        name: "Webinar funnel",
-        linked_offer_id: first,
-        month: DEC,
-      }),
-    ),
+    saveFunnelStepMonth(null, form({ workspace_id: WS, month: JUN, [`c:${SALE}`]: "999" })),
   );
   assert.equal(result?.error, undefined, result?.error);
-  assert.match(result?.notice ?? "", /new offer's price/i);
-  assert.equal(await capturedPrice(funnelId, DEC), 800, "the first offer is £800 by now");
+  assert.equal(await capturedPrice(SALE, JUN), 47, "the price is still June's");
+
+  // Put it back, so the months below are the ones the tests above left.
+  await as(NINA, () =>
+    saveFunnelStepMonth(null, form({ workspace_id: WS, month: JUN, [`c:${SALE}`]: "101" })),
+  );
+  assert.equal(await countOf(SALE, JUN), 101);
 });
 
-test("a funnel with no linked offer earns a dash, not nothing", async () => {
+// ---------------------------------------------------------------------------
+// Taking a step out
+// ---------------------------------------------------------------------------
+
+test("a step taken out keeps the months it already has", async () => {
+  // Rule 7. December's funnel no longer has a bump in it; June's
+  // report, which the client has read, still does.
   await as(NINA, () =>
-    saveFunnel(null, form({ workspace_id: WS, name: "Unlinked funnel", linked_offer_id: "" })),
-  );
-  const unlinked = await entityId("funnel", "Unlinked funnel");
-
-  await as(NINA, () =>
-    saveFunnelMonth(
-      null,
-      form({
-        workspace_id: WS,
-        month: DEC,
-        [`v:funnels_landing_page_views:${unlinked}`]: 400,
-        [`v:funnels_purchases:${unlinked}`]: 3,
-      }),
-    ),
+    removeFunnelStep(null, form({ workspace_id: WS, step_id: BUMP })),
   );
 
-  assert.equal(await capturedPrice(unlinked, DEC), null, "nothing to capture");
-
-  configure(db, NINA);
-  const figures = await getMonthFigures(
-    await resolveReportContext({ workspace: WS, month: "2026-12" }, "2027-01-02"),
+  const june = (await funnelsOn(JUN)).find((f) => f.name === "Sovereign Femme");
+  assert.ok(
+    june.result.rows.some((row) => row.step.name === "Bump: audio"),
+    "June still has it",
   );
-  const row = figures.funnelRows.find((f) => f.id === unlinked);
-  const results = calculateFunnel(row);
+  assert.equal(june.result.revenue, 101 * 47 + 40 * 12, "and still counts its money");
 
-  assert.equal(results.funnels_funnel_revenue, null, "a dash, not £0");
-  assert.equal(results.funnels_revenue_per_visitor, null);
-  assert.equal(results.funnels_overall_conversion, 0.75, "the rates still work");
+  const december = (await funnelsOn(DEC)).find((f) => f.name === "Sovereign Femme");
+  assert.ok(
+    !december.result.rows.some((row) => row.step.name === "Bump: audio"),
+    "December does not",
+  );
 });
+
+test("and it comes back whole", async () => {
+  await as(NINA, () =>
+    removeFunnelStep(null, form({ workspace_id: WS, step_id: BUMP, restore: "1" })),
+  );
+  const december = (await funnelsOn(DEC)).find((f) => f.name === "Sovereign Femme");
+  assert.ok(december.result.rows.some((row) => row.step.name === "Bump: audio"));
+});
+
+// ---------------------------------------------------------------------------
+// Who may
+// ---------------------------------------------------------------------------
 
 test("the client can do none of it", async () => {
-  for (const run of [
-    () => saveFunnel(null, form({ workspace_id: WS, name: "Mine", linked_offer_id: "" })),
-    () => saveFunnelMonth(null, form({ workspace_id: WS, month: DEC, [`v:funnels_purchases:${funnelId}`]: 99 })),
-    () => useCurrentOfferPrice(null, form({ workspace_id: WS, month: DEC, funnel_id: funnelId })),
-    () => retireFunnel(null, form({ workspace_id: WS, funnel_id: funnelId })),
-  ]) {
-    const refused = await as(CLIENT, run);
-    assert.match(refused?.error ?? "", /filled in by your Allegro team/);
-  }
-});
-
-test("a price write that fails is reported, not swallowed", async () => {
-  // Fault injection, because there is no other way to make this write
-  // error. Without the error branch the screen says "Saved" while the
-  // month silently has no price — and a month with no price shows a dash
-  // for revenue, which looks like a missing figure rather than a bug.
-  await db.exec(`
-    create function public.break_price() returns trigger language plpgsql as $$
-    begin
-      if new.metric_key = 'funnels_offer_price_at_month' then
-        raise exception 'price writes are broken';
-      end if;
-      return new;
-    end; $$;
-    create trigger break_price before insert on public.report_values
-      for each row execute function public.break_price();
-  `);
-
-  let result;
-  try {
-    await as(NINA, () =>
-      saveFunnel(null, form({ workspace_id: WS, name: "Fresh funnel", linked_offer_id: offerId })),
-    );
-    const fresh = await entityId("funnel", "Fresh funnel");
-    result = await as(NINA, () =>
-      saveFunnelMonth(
+  // A retainer client views and comments; Allegro enters their data.
+  const refusals = await Promise.all([
+    as(CLIENT, () =>
+      saveFunnelStep(
         null,
         form({
           workspace_id: WS,
-          month: DEC,
-          [`v:funnels_purchases:${fresh}`]: 4,
+          funnel_id: SOVEREIGN,
+          name: "Mine now",
+          step_type: "sale",
+          price: "1",
         }),
       ),
-    );
-  } finally {
-    await db.exec(`
-      drop trigger break_price on public.report_values;
-      drop function public.break_price();
-    `);
+    ),
+    as(CLIENT, () =>
+      saveFunnelStepMonth(null, form({ workspace_id: WS, month: JUL, [`c:${SALE}`]: "1" })),
+    ),
+    as(CLIENT, () => moveFunnelStep(null, form({ workspace_id: WS, step_id: SALE, direction: "up" }))),
+    as(CLIENT, () => removeFunnelStep(null, form({ workspace_id: WS, step_id: SALE }))),
+    as(CLIENT, () => useCurrentStepPrice(null, form({ workspace_id: WS, month: JUL, step_id: SALE }))),
+  ]);
+
+  for (const result of refusals) {
+    assert.match(result?.error ?? "", /filled in by your Allegro team/);
   }
 
-  assert.match(result?.error ?? "", /not the price/i);
-  assert.equal(result?.notice, undefined, "and it does not also claim success");
+  assert.equal(await countOf(SALE, JUL), 80, "and July is as Nina left it");
 });

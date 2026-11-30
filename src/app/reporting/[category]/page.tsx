@@ -51,9 +51,11 @@ import { monthOnMonthChange } from "@/lib/reporting/formulas";
 import {
   CallWinsTable,
   CampaignTable,
-  FunnelTable,
 } from "@/components/reporting/report-tables";
 import { FunnelChart } from "@/components/reporting/charts/funnel-chart";
+import { FunnelSections, FunnelSummary } from "@/components/reporting/funnel-report";
+import { funnelYear } from "@/lib/reporting/funnel-history";
+import { funnelMonthIsEmpty } from "@/lib/reporting/funnel-steps";
 import { BarChart } from "@/components/reporting/charts/bar-chart";
 import { DonutChart } from "@/components/reporting/charts/donut-chart";
 import {
@@ -248,9 +250,16 @@ export default async function CategoryReportPage({
    * month-level totals and none of the campaign or offer figures that
    * are most of those pages.
    */
+  /**
+   * **Funnels builds its own, one per funnel** (Dom, 30 November: "one
+   * per funnel inside its card, not all funnels in one grid"). The
+   * generic grid below is metric × entity, which for a client with
+   * twelve funnels of five steps each is sixty rows in one table — the
+   * wall this rebuild exists to remove.
+   */
   const yearEntityType = metrics.find((m) => m.entity_type)?.entity_type ?? null;
   const yearEntities =
-    yearEntityType && yearEntityType !== "social_platform"
+    yearEntityType && yearEntityType !== "social_platform" && category.key !== "funnels"
       ? figures.data.entities.filter((e) => e.entity_type === yearEntityType)
       : [];
   const yearEntityMetrics = metrics.filter((m) => m.entity_type === yearEntityType);
@@ -280,6 +289,55 @@ export default async function CategoryReportPage({
     ),
   ];
   const currentMonthIndex = yearMonths.indexOf(ctx.month.month);
+
+  /**
+   * Every funnel's year, in two reads rather than two per funnel.
+   *
+   * `getEntityHistory` takes a list of entity ids, so one call covers
+   * every step of every funnel — which matters on the client this
+   * rebuild is for, who has more than ten.
+   *
+   * The months are then worked out by the same function the month on
+   * screen uses (`funnelYear` → `calculateFunnelMonth`), so a rate on
+   * the chart and the same rate on the picture above it cannot be
+   * arrived at two ways. Dividing two history arrays here instead is
+   * exactly how the upsell line would come to be a share of the bump
+   * on one and a share of the sales on the other.
+   */
+  const funnelStepIds =
+    category.key === "funnels"
+      ? figures.funnelRows.flatMap((funnel) => funnel.steps.map((step) => step.id))
+      : [];
+  const [funnelCounts, funnelPrices] = await Promise.all([
+    funnelStepIds.length > 0
+      ? getEntityHistory({
+          workspaceId: ctx.workspace.id,
+          months: yearMonths,
+          metricKey: "funnels_step_count",
+          entityIds: funnelStepIds,
+        })
+      : Promise.resolve(new Map<string, (number | null)[]>()),
+    funnelStepIds.length > 0
+      ? getEntityHistory({
+          workspaceId: ctx.workspace.id,
+          months: yearMonths,
+          metricKey: "funnels_step_price_at_month",
+          entityIds: funnelStepIds,
+        })
+      : Promise.resolve(new Map<string, (number | null)[]>()),
+  ]);
+
+  const funnelYears = {
+    byFunnel: new Map(
+      figures.funnelRows.map((funnel) => [
+        funnel.id,
+        funnelYear(funnel.steps, funnelCounts, funnelPrices, yearMonths.length),
+      ]),
+    ),
+    months: yearMonths.map(shortMonthLabel),
+    year: Number(ctx.month.month.slice(0, 4)),
+    currentMonthIndex,
+  };
 
 
   const axis = historyMonths.map(shortMonthLabel);
@@ -343,9 +401,7 @@ export default async function CategoryReportPage({
       : category.key === "ads"
         ? figures.campaignRows.filter((row) => row.spend !== null).length
         : category.key === "funnels"
-          ? figures.funnelRows.filter(
-              (row) => row.landingPageViews !== null || row.purchases !== null,
-            ).length
+          ? figures.funnelRows.filter((row) => !funnelMonthIsEmpty(row.result)).length
           : 0;
 
   // **Top posts count as something in the month** (11 November). A
@@ -673,7 +729,19 @@ export default async function CategoryReportPage({
 
           {category.key === "ads" ? <CampaignTable ctx={ctx} figures={figures} /> : null}
 
-          {category.key === "funnels" ? <FunnelTable ctx={ctx} figures={figures} /> : null}
+          {category.key === "funnels" ? (
+            <>
+              <FunnelSummary
+                funnels={figures.funnelRows}
+                currency={ctx.workspace.currency}
+              />
+              <FunnelSections
+                funnels={figures.funnelRows}
+                years={funnelYears}
+                currency={ctx.workspace.currency}
+              />
+            </>
+          ) : null}
 
           {category.key === "leads_conversions" ? (
             <CallWinsTable ctx={ctx} figures={figures} />

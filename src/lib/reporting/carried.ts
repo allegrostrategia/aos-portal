@@ -84,6 +84,24 @@ export interface Carried {
        * would trap a client who picked "Other" by mistake).
        */
       platformKind?: string | null;
+      /**
+       * **And a funnel step's place in its funnel, since 30 November.**
+       *
+       * A funnel is now an ordered list, and every step's rate is a
+       * share of the step before it — so dragging a step up in December
+       * would rewrite the percentages on an October report the client
+       * has already read. The order is part of what the month said.
+       *
+       * `stepType` with it, and for the same reason one step further
+       * on: it decides whether a rate is measured against the step
+       * above or against the funnel's Sale, so changing a step from
+       * "Other" to "Upsell" would move a published figure too.
+       *
+       * Absent is not null here either: a snapshot written before today
+       * reads the live order, which is what those months look like now.
+       */
+      sortOrder?: number | null;
+      stepType?: string | null;
     }
   >;
   /**
@@ -253,6 +271,12 @@ export function readCarried(carried: unknown): Carried | null {
       if ("platformKind" in r && (typeof r.platformKind === "string" || r.platformKind === null)) {
         frozen.platformKind = r.platformKind;
       }
+      if ("sortOrder" in r && (typeof r.sortOrder === "number" || r.sortOrder === null)) {
+        frozen.sortOrder = r.sortOrder;
+      }
+      if ("stepType" in r && (typeof r.stepType === "string" || r.stepType === null)) {
+        frozen.stepType = r.stepType;
+      }
       entities[id] = frozen;
     }
   }
@@ -301,6 +325,8 @@ export function buildCarried(input: {
     campaign_goal: string | null;
     price: number | null;
     platform_kind?: string | null;
+    sort_order?: number | null;
+    step_type?: string | null;
   }[];
   /** Already summed per month by `forecastAfter`. */
   forecastAhead: { month: string; amount: number }[];
@@ -325,6 +351,8 @@ export function buildCarried(input: {
           goal: e.campaign_goal,
           price: e.price,
           platformKind: e.platform_kind ?? null,
+          sortOrder: e.sort_order ?? null,
+          stepType: e.step_type ?? null,
         },
       ]),
     ),

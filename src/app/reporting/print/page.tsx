@@ -8,10 +8,11 @@ import { toneFor } from "@/components/reporting/icons";
 import {
   CallWinsTable,
   CampaignTable,
-  FunnelTable,
 } from "@/components/reporting/report-tables";
 import { TopItemsReport } from "@/components/reporting/top-items";
 import { FunnelChart } from "@/components/reporting/charts/funnel-chart";
+import { FunnelStepsChart } from "@/components/reporting/charts/funnel-steps-chart";
+import { byRevenue } from "@/lib/reporting/funnel-steps";
 import { TopPostsReport } from "@/components/reporting/top-posts";
 import { TrendPanel } from "@/components/reporting/trend-panel";
 import { OfferCard } from "@/components/reporting/offer-card";
@@ -455,7 +456,27 @@ export default async function ReportPrintPage({
           ) : null}
 
           {category.key === "ads" ? <CampaignTable ctx={ctx} figures={figures} /> : null}
-          {category.key === "funnels" ? <FunnelTable ctx={ctx} figures={figures} /> : null}
+          {/* **A funnel per funnel, on paper too** (Dom, 30 November:
+              "include it in the PDF"). The same order as the screen —
+              by what each one made — so a client reading the document
+              beside the page finds them in the same place. No summary
+              table: the document is already one section per funnel, and
+              a contents list for a page you can see all of is furniture. */}
+          {category.key === "funnels"
+            ? byRevenue(
+                figures.funnelRows.map((funnel) => ({ funnel, result: funnel.result })),
+              ).map(({ funnel, result }) => (
+                <div key={funnel.id} className="keep-together mt-5">
+                  <h3 className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4 font-num text-eyebrow uppercase text-ink/50">
+                    <span>{funnel.name}</span>
+                    <span className="text-ink/70">
+                      {formatValue(result.revenue, "currency", ctx.workspace.currency)}
+                    </span>
+                  </h3>
+                  <FunnelStepsChart rows={result.rows} currency={ctx.workspace.currency} />
+                </div>
+              ))
+            : null}
 
           {/* The funnel and the breakdown, the same two the screen draws.
               A client's PDF has to hold what their report page holds. */}

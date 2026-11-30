@@ -142,6 +142,17 @@ test("the snapshot carries targets, benchmarks and the entity settings", async (
     // the database's own constraint enforces. Frozen as null for the
     // same reason as the price.
     platformKind: null,
+    /**
+     * And a funnel step's place in its funnel (30 November).
+     *
+     * A campaign is not a step, so both are null — the frozen answer,
+     * not the absent one. They are here at all because every step's
+     * rate is a share of the step before it, so a reorder in December
+     * would otherwise rewrite the percentages on an October report the
+     * client has already read.
+     */
+    sortOrder: 0,
+    stepType: null,
   });
 });
 

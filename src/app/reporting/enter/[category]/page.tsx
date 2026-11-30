@@ -221,22 +221,44 @@ export default async function EnterCategoryPage({
   // Funnels hangs off a funnel, and additionally depends on another
   // entity's price — see funnel-price.ts for why the month keeps its own.
   if (category.key === "funnels") {
-    const funnels = data.entities.filter((e) => e.entity_type === "funnel");
     const offers = data.entities
       .filter((e) => e.entity_type === "offer")
       .map((o) => ({ id: o.id, name: o.name, price: o.price }));
-    const FUNNEL_KEYS = [
-      "funnels_landing_page_views",
-      "funnels_opt_ins",
-      "funnels_sales_page_views",
-      "funnels_checkouts_started",
-      "funnels_purchases",
-      "funnels_order_bumps_taken",
-      "funnels_upsells_taken",
-      "funnels_offer_price_at_month",
-    ];
-    const cell = (source: typeof data.values, key: string, id: string) =>
-      [`${key}|${id}`, source.get(key, id)] as const;
+
+    /**
+     * Each funnel with the steps it holds, in order (30 November).
+     *
+     * **Every step, including the ones taken out**, because the entry
+     * screen is where somebody puts one back — and because a step with
+     * figures against it has to stay reachable. The card itself draws
+     * the inactive ones in their own group.
+     */
+    const stepsOf = (funnelId: string) =>
+      data.entities
+        .filter((e) => e.entity_type === "funnel_step" && e.parent_entity_id === funnelId)
+        .map((e) => ({
+          id: e.id,
+          name: e.name,
+          stepType: e.step_type!,
+          price: e.price,
+          sortOrder: e.sort_order,
+          active: e.active,
+        }))
+        .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+
+    const funnels = data.entities
+      .filter((e) => e.entity_type === "funnel")
+      .map((f) => ({
+        id: f.id,
+        name: f.name,
+        active: f.active,
+        linkedOfferId: f.linked_offer_id,
+        steps: stepsOf(f.id),
+      }));
+
+    const allSteps = funnels.flatMap((f) => f.steps);
+    const byStep = (source: typeof data.values, key: string) =>
+      Object.fromEntries(allSteps.map((step) => [step.id, source.get(key, step.id)]));
 
     return (
       <ReportShell
@@ -266,12 +288,9 @@ export default async function EnterCategoryPage({
           currency={ctx.workspace.currency}
           funnels={funnels}
           offers={offers}
-          values={Object.fromEntries(
-            funnels.flatMap((f) => FUNNEL_KEYS.map((k) => cell(data.values, k, f.id))),
-          )}
-          previous={Object.fromEntries(
-            funnels.flatMap((f) => FUNNEL_KEYS.map((k) => cell(data.previous, k, f.id))),
-          )}
+          counts={byStep(data.values, "funnels_step_count")}
+          prices={byStep(data.values, "funnels_step_price_at_month")}
+          previousCounts={byStep(data.previous, "funnels_step_count")}
         />
       </ReportShell>
     );

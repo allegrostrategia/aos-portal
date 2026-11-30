@@ -1,0 +1,30 @@
+-- aOS Reporting — "funnel_step" as a kind of entity.
+--
+-- NOT YET APPLIED. Shown to Dom first, per §13.
+--
+-- **One line in a file of its own, and that is not tidiness.** Postgres
+-- allows `alter type ... add value` inside a transaction, but the new
+-- value cannot be USED until that transaction has committed — and both
+-- `supabase db push` and the in-process test harness run each migration
+-- file as one transaction. So the file that adds the value and the file
+-- that writes `'funnel_step'` into a constraint, a row or an index have
+-- to be two files. Put together they fail with "unsafe use of new value
+-- of enum type", on the machine of whoever applies them next.
+--
+-- Why an entity at all, rather than a table of its own (Dom, 30
+-- November: funnels are rebuilt as a step builder). A step is a
+-- repeatable thing a month's figures hang off, which is exactly what
+-- `report_entities` is for, and everything a step needs already works
+-- that way:
+--
+--   · `report_values` keys a figure to an entity, and its guard checks
+--     the entity's type against the metric's — so a step's monthly count
+--     is an ordinary figure with the ordinary RLS on it.
+--   · The published-month lock and the freeze act on `report_values`, so
+--     a step's count obeys both without being taught to.
+--   · `active = false` is how everything here is retired rather than
+--     deleted (rule 7), and a removed step has to keep its past months.
+--
+-- A separate table would have had to re-earn all four.
+
+alter type public.report_entity_type add value if not exists 'funnel_step';

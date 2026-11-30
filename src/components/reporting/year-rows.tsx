@@ -1,3 +1,5 @@
+import { Fragment } from "react";
+
 import { Card, SectionTitle } from "@/components/ui/card";
 import { IconCircle } from "@/components/reporting/icons";
 import { changeTone, formatChange } from "@/lib/reporting/format";
@@ -79,6 +81,7 @@ export function YearTable({
   currentMonthIndex,
   title = "Your year, month by month",
   tone = "sky",
+  wrap = true,
 }: {
   rows: YearRow[];
   year: number;
@@ -87,16 +90,31 @@ export function YearTable({
   currentMonthIndex: number;
   title?: string;
   tone?: "sky" | "gold";
+  /**
+   * Draw the card, or just the table.
+   *
+   * Funnels puts a year grid **inside** each funnel's own card (Dom,
+   * 30 November: "one per funnel inside its card, not all funnels in
+   * one grid"), and a card inside a card is two borders and two
+   * shadows saying the same thing. Everywhere else this is the whole
+   * section, so it keeps its card and its heading.
+   */
+  wrap?: boolean;
 }) {
   if (rows.length === 0) return null;
 
   const last = rows.length - 1;
 
+  const Wrapper = wrap ? Card : Fragment;
+  const wrapperProps = wrap ? { className: "mt-6" } : {};
+
   return (
-    <Card className="mt-6">
-      <SectionTitle icon={<IconCircle name="financials" tone={tone} />} aside={String(year)}>
-        {title}
-      </SectionTitle>
+    <Wrapper {...wrapperProps}>
+      {wrap ? (
+        <SectionTitle icon={<IconCircle name="financials" tone={tone} />} aside={String(year)}>
+          {title}
+        </SectionTitle>
+      ) : null}
 
       <div className="relative -mx-5 mt-2 overflow-x-auto px-5 sm:mx-0 sm:px-0">
         {/* **The colgroup, the `min-w` and the card's own width all have
@@ -251,7 +269,7 @@ export function YearTable({
         per-post figures are averaged over the months that have one; everything else is a total,
         except a running level like followers or list size, which shows its latest reading.
       </p>
-    </Card>
+    </Wrapper>
   );
 }
 

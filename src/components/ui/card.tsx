@@ -31,17 +31,30 @@ export function Card({
   padded = true,
   tone = "cream",
   className = "",
+  id,
   children,
 }: {
   as?: "section" | "article" | "div" | "li" | "fieldset";
   padded?: boolean;
   tone?: CardTone;
   className?: string;
+  /**
+   * An anchor to link to.
+   *
+   * Funnels' summary links each row to that funnel's own card further
+   * down the page (30 November), which on a client with twelve of them
+   * is the difference between a summary and a table of contents nobody
+   * can use.
+   */
+  id?: string;
   children: React.ReactNode;
 }) {
   return (
     <Tag
-      className={`rounded-card ${TONES[tone]} ${
+      id={id}
+      // A card reached by `#id` needs room above it, or its heading
+      // lands under the sticky header it scrolled past.
+      className={`rounded-card scroll-mt-6 ${TONES[tone]} ${
         padded ? "p-5 sm:p-6" : ""
       } ${className}`}
     >

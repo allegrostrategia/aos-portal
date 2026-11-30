@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   PLATFORMS, FUNNELS, CAMPAIGNS,
-  months, platformMonth, trialReelsMonth, emailMonth, funnelMonth, campaignMonth,
+  months, platformMonth, trialReelsMonth, emailMonth, funnelStepMonth, campaignMonth,
   leadsMonth, clientExperienceMonth,
 } from "./data.mjs";
 import { OFFERS, bespokeWins, callWins, offerMonth } from "./data2.mjs";
@@ -130,6 +130,16 @@ function buildSql(userId, adminId) {
   const w = `(select id from public.report_workspaces where business_name = ${q(BUSINESS)})`;
   const ent = (type, name) =>
     `(select id from public.report_entities where workspace_id = ${w} and entity_type = '${type}' and name = ${q(name)})`;
+  /**
+   * One step of one funnel. Named by its funnel as well as itself,
+   * because two funnels may both have a step called "Sales page" —
+   * which is exactly why the unique index on steps is per funnel.
+   */
+  const stepEnt = (funnelName, stepName) =>
+    `(select s.id from public.report_entities s
+        join public.report_entities p on p.id = s.parent_entity_id
+       where s.workspace_id = ${w} and s.entity_type = 'funnel_step'
+         and s.name = ${q(stepName)} and p.name = ${q(funnelName)})`;
   const row = (name) =>
     `(select id from public.report_sales_rows where workspace_id = ${w} and name = ${q(name)})`;
 
@@ -163,6 +173,11 @@ function buildSql(userId, adminId) {
     delete from public.report_targets where workspace_id = ${w};
     delete from public.report_notes where workspace_id = ${w};
     delete from public.report_periods where workspace_id = ${w};
+    -- Steps before funnels. parent_entity_id is ON DELETE RESTRICT,
+    -- deliberately (nothing here is deleted, and a cascade would be a
+    -- way for a funnel to take a year of figures with it), so a single
+    -- delete over the whole table is refused.
+    delete from public.report_entities where workspace_id = ${w} and entity_type = 'funnel_step';
     delete from public.report_entities where workspace_id = ${w};
     delete from public.report_access where workspace_id = ${w};
     delete from public.report_workspaces where business_name = ${q(BUSINESS)};
@@ -196,7 +211,22 @@ function buildSql(userId, adminId) {
   // Funnels after the offers they sell, so the link can be looked up.
   out.push(`insert into public.report_entities
       (workspace_id, entity_type, name, sort_order, linked_offer_id)
-    values ${FUNNELS.map((f, i) => `(${w}, 'funnel', ${q(f.name)}, ${i}, ${ent("offer", f.offer)})`).join(",\n      ")};`);
+    values ${FUNNELS.map((f, i) => `(${w}, 'funnel', ${q(f.name)}, ${i}, ${f.offer ? ent("offer", f.offer) : "null"})`).join(",\n      ")};`);
+
+  // And the steps each funnel is made of (30 November). One statement
+  // per funnel so the parent lookup reads once per list rather than
+  // once per step.
+  for (const funnel of FUNNELS) {
+    out.push(`insert into public.report_entities
+        (workspace_id, entity_type, name, parent_entity_id, step_type, sort_order, price)
+      values ${funnel.steps
+        .map(
+          (step, i) =>
+            `(${w}, 'funnel_step', ${q(step.name)}, ${ent("funnel", funnel.name)}, ` +
+            `${q(step.type)}, ${i + 1}, ${n(step.price ?? null)})`,
+        )
+        .join(",\n        ")};`);
+  }
 
   // --- months, published except the current one -------------------------
   out.push(`insert into public.report_periods (workspace_id, month, published_at, published_by)
@@ -221,7 +251,17 @@ function buildSql(userId, adminId) {
     for (const [key, value] of Object.entries(trialReelsMonth(i))) put(month, key, value);
     for (const [key, value] of Object.entries(emailMonth(i, MONTHS.length))) put(month, key, value);
     for (const f of FUNNELS) {
-      for (const [key, value] of Object.entries(funnelMonth(f, i, MONTHS.length))) put(month, key, value, ent("funnel", f.name));
+      const counts = funnelStepMonth(f, i, MONTHS.length);
+      for (const step of f.steps) {
+        const where = stepEnt(f.name, step.name);
+        put(month, "funnels_step_count", counts[step.name], where);
+        // The price each month was worked out at, captured as the app
+        // captures it: a later price change must not move a month the
+        // client has read.
+        if (step.price !== undefined && step.price !== null) {
+          put(month, "funnels_step_price_at_month", step.price, where);
+        }
+      }
     }
     for (const c of CAMPAIGNS) {
       const figures = campaignMonth(c, i, MONTHS.length);

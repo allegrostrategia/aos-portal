@@ -156,6 +156,11 @@ export const LEVEL_METRICS = new Set([
   "client_experience_active_clients_at_end",
   "client_experience_clients_at_start_opening",
   "funnels_offer_price_at_month",
+  // A step's price is a reading taken when the month was saved, the
+  // same as the funnel price it replaces (30 November). Twelve months
+  // of a £27 workbook added up is £324, which is not a price of
+  // anything.
+  "funnels_step_price_at_month",
 ]);
 
 const isLevel = (key: string) => LEVEL_METRICS.has(key.split(":")[0]);

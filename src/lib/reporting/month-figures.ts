@@ -6,9 +6,13 @@ import {
   calculate,
   entityAwareLookup,
   offerResults,
-  type FunnelMonth,
   type Lookup,
 } from "./calculate.ts";
+import {
+  calculateFunnelMonth,
+  type FunnelStep,
+  type FunnelWithSteps,
+} from "./funnel-steps.ts";
 import type { AdCampaign, CallWin, OfferMonth } from "./formulas.ts";
 import {
   getClientFlow,
@@ -82,7 +86,7 @@ export interface MonthFigures {
   /** The ad campaigns, with their goals, for the Ads screen (§5.7). */
   campaignRows: (AdCampaign & { id: string })[];
   /** The funnels, each with the price captured for this month (§5.5). */
-  funnelRows: FunnelMonth[];
+  funnelRows: FunnelWithSteps[];
   /**
    * What the month's calls turned into, per offer (§5.6, Nina 16 November).
    *
@@ -248,22 +252,75 @@ function campaignRowsFrom(
     }));
 }
 
-function funnelRowsFrom(data: MonthData, values: MonthData["values"]): FunnelMonth[] {
+/**
+ * Every funnel, with the steps it had this month and what they come to.
+ *
+ * **Which steps a month holds is not simply "the active ones"** (30
+ * November), and both halves of the rule exist because of a report
+ * somebody has already read:
+ *
+ *   · A step removed in December still has October's figures against
+ *     it, and October must go on showing them — rule 7, the same way a
+ *     retired offer still sold in June. So a step with a count this
+ *     month is drawn whether or not it is still in use.
+ *
+ *   · A step ADDED in December must not appear in a published October
+ *     as an empty row with a rate hanging off it. So on a published
+ *     month, only steps that have a count are drawn; on a draft, the
+ *     active ones are drawn too, because that is the list somebody is
+ *     filling in.
+ *
+ * The order and the kind come from the frozen entity where there is
+ * one, which is what stops a reorder in December rewriting October's
+ * percentages.
+ */
+function funnelRowsFrom(
+  data: MonthData,
+  values: MonthData["values"],
+  published: boolean,
+): FunnelWithSteps[] {
+  const stepsByFunnel = new Map<string, FunnelStep[]>();
+
+  for (const entity of data.entities) {
+    if (entity.entity_type !== "funnel_step") continue;
+    if (!entity.parent_entity_id || !entity.step_type) continue;
+
+    const count = values.get("funnels_step_count", entity.id);
+    const counted = count !== null && count !== undefined;
+    if (published ? !counted : !entity.active && !counted) continue;
+
+    const list = stepsByFunnel.get(entity.parent_entity_id) ?? [];
+    list.push({
+      id: entity.id,
+      name: entity.name,
+      stepType: entity.step_type,
+      price: entity.price,
+      sortOrder: entity.sort_order,
+    });
+    stepsByFunnel.set(entity.parent_entity_id, list);
+  }
+
+  for (const list of stepsByFunnel.values()) {
+    // `sort_order` first, then the name, so two steps that were given
+    // the same place do not swap about between renders.
+    list.sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+  }
+
   return data.entities
     .filter((e) => e.entity_type === "funnel")
-    .map((funnel) => ({
-      id: funnel.id,
-      name: funnel.name,
-      linkedOfferId: funnel.linked_offer_id,
-      landingPageViews: values.get("funnels_landing_page_views", funnel.id),
-      optIns: values.get("funnels_opt_ins", funnel.id),
-      salesPageViews: values.get("funnels_sales_page_views", funnel.id),
-      checkoutsStarted: values.get("funnels_checkouts_started", funnel.id),
-      purchases: values.get("funnels_purchases", funnel.id),
-      orderBumps: values.get("funnels_order_bumps_taken", funnel.id),
-      upsells: values.get("funnels_upsells_taken", funnel.id),
-      priceAtMonth: values.get("funnels_offer_price_at_month", funnel.id),
-    }));
+    .map((funnel) => {
+      const steps = stepsByFunnel.get(funnel.id) ?? [];
+      return {
+        id: funnel.id,
+        name: funnel.name,
+        active: funnel.active,
+        steps,
+        result: calculateFunnelMonth(steps, (stepId) => ({
+          count: values.get("funnels_step_count", stepId),
+          priceAtMonth: values.get("funnels_step_price_at_month", stepId),
+        })),
+      };
+    });
 }
 
 /**
@@ -473,7 +530,7 @@ export async function getMonthFigures(ctx: ReportContext): Promise<MonthFigures>
   // compare" on a month whose predecessor was full of figures.
   const previousOfferRows = offerRowsFrom(frozen, frozen.previous, offerTotals(previousReceived));
   const campaignRows = campaignRowsFrom(frozen, frozen.values);
-  const funnelRows = funnelRowsFrom(frozen, frozen.values);
+  const funnelRows = funnelRowsFrom(frozen, frozen.values, Boolean(data.period?.published_at));
   const callWins = callWinsFrom(frozen, frozen.values);
   const bespokeWins = {
     sales: frozen.values.get(BESPOKE_SALES),

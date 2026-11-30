@@ -4,6 +4,7 @@ import { cache } from "react";
 
 import { createClient } from "@/lib/supabase/server";
 import type { CategoryKey } from "./categories.ts";
+import type { FunnelStepType } from "./funnel-steps.ts";
 import type { PlatformKind } from "./platforms.ts";
 import type { CampaignGoal } from "./formulas.ts";
 import type { MonthFlow } from "./client-flow.ts";
@@ -33,9 +34,11 @@ export interface ReportMetric {
   input_type: "core" | "optional" | "calc" | "pulled";
   unit: "count" | "currency" | "percent" | "hours" | "ratio" | "months" | "text";
   good_direction: "up" | "down" | "none";
-  entity_type: "offer" | "funnel" | "ad_campaign" | "social_platform" | null;
+  entity_type: "offer" | "funnel" | "ad_campaign" | "social_platform" | "funnel_step" | null;
   formula: string | null;
   sort_order: number;
+  /** Replaced, and kept. `getMetrics` never returns one. */
+  retired_at?: string | null;
 }
 
 export interface ReportWorkspace {
@@ -67,7 +70,7 @@ export interface ReportWorkspace {
 export interface ReportEntity {
   id: string;
   workspace_id: string;
-  entity_type: "offer" | "funnel" | "ad_campaign" | "social_platform";
+  entity_type: "offer" | "funnel" | "ad_campaign" | "social_platform" | "funnel_step";
   name: string;
   active: boolean;
   sort_order: number;
@@ -86,6 +89,14 @@ export interface ReportEntity {
    * boxes (Nina, 16 November).
    */
   platform_kind: PlatformKind | null;
+  /**
+   * §5.5's step builder (30 November): the funnel a step belongs to, and
+   * which kind of step it is. Both null on everything that is not a
+   * `funnel_step`, which the database makes a constraint rather than a
+   * convention.
+   */
+  parent_entity_id: string | null;
+  step_type: FunnelStepType | null;
 }
 
 export interface ReportNote {
@@ -201,6 +212,21 @@ export const getMetrics = cache(async (): Promise<ReportMetric[]> => {
   const { data, error } = await supabase
     .from("report_metrics")
     .select("*")
+    /**
+     * **Retired metrics are not in the list** (30 November).
+     *
+     * A metric that has been replaced keeps its row, because
+     * `report_values.metric_key` points at it and dropping it would
+     * take a year of a client's figures with it (rule 7). What it must
+     * not do is go on being asked for — so it leaves here, which is the
+     * one read every entry screen, every report page and the completion
+     * count is built from.
+     *
+     * Filtered in the query rather than after it: a list this long,
+     * cached per request and walked by eleven screens, should not carry
+     * rows that every one of them then has to remember to skip.
+     */
+    .is("retired_at", null)
     .order("category")
     .order("sort_order")
     .returns<ReportMetric[]>();

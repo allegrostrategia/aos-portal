@@ -279,29 +279,72 @@ export async function seed({ quiet = false } = {}) {
     values ('${retainerId}', 'funnel', 'Unlinked funnel');
   `);
 
-  const funnelValue = (month, key, value, funnel) =>
+  /**
+   * The steps each funnel is made of (30 November).
+   *
+   * Webinar funnel is the shape the rebuild was asked for: a page, an
+   * opt-in, a sale, and an order bump hanging off the sale. The
+   * unlinked one is two steps, so there is a funnel in the fixture
+   * whose Sale is not its first step and which has no bump to measure.
+   */
+  const step = (funnel, order, type, name, price = "null") =>
+    `insert into public.report_entities
+       (workspace_id, entity_type, name, parent_entity_id, step_type, sort_order, price)
+     select '${retainerId}', 'funnel_step', '${name}', f.id, '${type}', ${order}, ${price}
+       from public.report_entities f
+      where f.workspace_id = '${retainerId}' and f.entity_type = 'funnel' and f.name = '${funnel}';`;
+
+  sql(`
+    ${step("Webinar funnel", 1, "page_views", "Webinar page")}
+    ${step("Webinar funnel", 2, "opt_ins", "Registered")}
+    ${step("Webinar funnel", 3, "sale", "Signature programme", 800)}
+    ${step("Webinar funnel", 4, "order_bump", "Bump: workbook", 27)}
+    ${step("Unlinked funnel", 1, "page_views", "Landing page")}
+    ${step("Unlinked funnel", 2, "sale", "Mini session", 90)}
+  `);
+
+  /** A figure against any named entity of this client's. */
+  const entityValue = (month, key, value, entity) =>
     `insert into public.report_values (workspace_id, month, metric_key, entity_id, value, entered_by)
      select '${retainerId}', '${month}', '${key}', e.id, ${value}, '${ids.nina}'
        from public.report_entities e
-      where e.workspace_id = '${retainerId}' and e.name = '${funnel}';`;
+      where e.workspace_id = '${retainerId}' and e.name = '${entity}'
+        and e.entity_type <> 'funnel_step';`;
 
-  // July: saved at £500, then published. Its price must never move.
+  const stepValue = (month, key, value, funnel, stepName) =>
+    `insert into public.report_values (workspace_id, month, metric_key, entity_id, value, entered_by)
+     select '${retainerId}', '${month}', '${key}', s.id, ${value}, '${ids.nina}'
+       from public.report_entities s
+       join public.report_entities f on f.id = s.parent_entity_id
+      where s.workspace_id = '${retainerId}' and s.entity_type = 'funnel_step'
+        and f.name = '${funnel}' and s.name = '${stepName}';`;
+
+  const count = (month, value, funnel, stepName) =>
+    stepValue(month, "funnels_step_count", value, funnel, stepName);
+  const priced = (month, value, funnel, stepName) =>
+    stepValue(month, "funnels_step_price_at_month", value, funnel, stepName);
+
+  // July: saved at £500, then published. Its price must never move —
+  // which is the whole reason the captured price is a figure of its own
+  // and not read off the step.
   sql(`
-    ${funnelValue(MONTHS.jul, "funnels_landing_page_views", 1000, "Webinar funnel")}
-    ${funnelValue(MONTHS.jul, "funnels_opt_ins", 200, "Webinar funnel")}
-    ${funnelValue(MONTHS.jul, "funnels_purchases", 10, "Webinar funnel")}
-    ${funnelValue(MONTHS.jul, "funnels_offer_price_at_month", 500, "Webinar funnel")}
+    ${count(MONTHS.jul, 1000, "Webinar funnel", "Webinar page")}
+    ${count(MONTHS.jul, 200, "Webinar funnel", "Registered")}
+    ${count(MONTHS.jul, 10, "Webinar funnel", "Signature programme")}
+    ${priced(MONTHS.jul, 500, "Webinar funnel", "Signature programme")}
   `);
 
-  // September is a draft, captured at £500, and the offer now sells for
+  // September is a draft, captured at £500, and the step now sells for
   // £800 — which is the state the correction button exists for.
   sql(`
-    ${funnelValue(MONTHS.sep, "funnels_landing_page_views", 2000, "Webinar funnel")}
-    ${funnelValue(MONTHS.sep, "funnels_opt_ins", 500, "Webinar funnel")}
-    ${funnelValue(MONTHS.sep, "funnels_purchases", 8, "Webinar funnel")}
-    ${funnelValue(MONTHS.sep, "funnels_offer_price_at_month", 500, "Webinar funnel")}
-    ${funnelValue(MONTHS.sep, "funnels_landing_page_views", 400, "Unlinked funnel")}
-    ${funnelValue(MONTHS.sep, "funnels_purchases", 3, "Unlinked funnel")}
+    ${count(MONTHS.sep, 2000, "Webinar funnel", "Webinar page")}
+    ${count(MONTHS.sep, 500, "Webinar funnel", "Registered")}
+    ${count(MONTHS.sep, 8, "Webinar funnel", "Signature programme")}
+    ${priced(MONTHS.sep, 500, "Webinar funnel", "Signature programme")}
+    ${count(MONTHS.sep, 3, "Webinar funnel", "Bump: workbook")}
+    ${priced(MONTHS.sep, 27, "Webinar funnel", "Bump: workbook")}
+    ${count(MONTHS.sep, 400, "Unlinked funnel", "Landing page")}
+    ${count(MONTHS.sep, 3, "Unlinked funnel", "Mini session")}
     update public.report_entities set price = 800
      where workspace_id = '${retainerId}' and name = 'Signature programme';
   `);
@@ -311,7 +354,7 @@ export async function seed({ quiet = false } = {}) {
   // bespoke line is for — so the breakdown adds up to the funnel's last
   // step, which is the thing worth being able to check.
   sql(`
-    ${funnelValue(MONTHS.sep, "leads_conversions_sales_from_calls", 2, "Signature programme")}
+    ${entityValue(MONTHS.sep, "leads_conversions_sales_from_calls", 2, "Signature programme")}
     ${v(MONTHS.sep, "leads_conversions_bespoke_sales_from_calls", 1)}
     ${v(MONTHS.sep, "leads_conversions_value_of_bespoke_sales_from_calls", 1750)}
   `);

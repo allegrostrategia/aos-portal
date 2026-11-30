@@ -102,10 +102,17 @@ test("the figure asked once counts from the month it was answered in", () => {
   });
 });
 
+/**
+ * Funnels, since the step builder (30 November).
+ *
+ * One core metric, counted per **step** rather than per funnel — a
+ * funnel has no figures of its own any more. The rows below are
+ * therefore steps, and "every live row has it" means a funnel whose
+ * order bump is blank is not a finished section, which is the whole
+ * point.
+ */
 const FUNNELS: Metric[] = [
-  { key: "funnels_landing_page_views", category: "funnels", input_type: "core", entity_type: "funnel" },
-  { key: "funnels_opt_ins", category: "funnels", input_type: "core", entity_type: "funnel" },
-  { key: "funnels_purchases", category: "funnels", input_type: "core", entity_type: "funnel" },
+  { key: "funnels_step_count", category: "funnels", input_type: "core", entity_type: "funnel_step" },
 ];
 
 test("a row-backed section with no rows owes nothing", () => {
@@ -116,49 +123,40 @@ test("a row-backed section with no rows owes nothing", () => {
 });
 
 test("a row-backed section needs every row, not just one", () => {
+  // Two steps of one funnel, one of them entered. The section is not
+  // finished: "every live row has it" is what stops a client's order
+  // bump going unfilled with a tick beside it.
   const entities = [
-    { id: "a", entity_type: "funnel", active: true },
-    { id: "b", entity_type: "funnel", active: true },
+    { id: "a", entity_type: "funnel_step", active: true },
+    { id: "b", entity_type: "funnel_step", active: true },
   ];
   const onlyOneFilled = figuresWith({
     metrics: FUNNELS,
     entities,
-    entityValues: {
-      "funnels_landing_page_views|a": 100,
-      "funnels_opt_ins|a": 10,
-      "funnels_purchases|a": 1,
-    },
+    entityValues: { "funnels_step_count|a": 100 },
   });
-  // Two funnels, one of them done: no core metric is finished, because
-  // each is only finished when every funnel has it.
-  assert.deepEqual(categoryCompletion(onlyOneFilled, "funnels"), { filled: 0, total: 3 });
+  assert.deepEqual(categoryCompletion(onlyOneFilled, "funnels"), { filled: 0, total: 1 });
 
   const bothFilled = figuresWith({
     metrics: FUNNELS,
     entities,
-    entityValues: {
-      "funnels_landing_page_views|a": 100, "funnels_landing_page_views|b": 200,
-      "funnels_opt_ins|a": 10, "funnels_opt_ins|b": 20,
-      "funnels_purchases|a": 1, "funnels_purchases|b": 2,
-    },
+    entityValues: { "funnels_step_count|a": 100, "funnels_step_count|b": 20 },
   });
-  assert.deepEqual(categoryCompletion(bothFilled, "funnels"), { filled: 3, total: 3 });
+  assert.deepEqual(categoryCompletion(bothFilled, "funnels"), { filled: 1, total: 1 });
 });
 
 test("a retired row is not still being asked for", () => {
+  // A step taken out of the funnel. Its past months keep their figures
+  // — and this month does not wait for it.
   const figures = figuresWith({
     metrics: FUNNELS,
     entities: [
-      { id: "a", entity_type: "funnel", active: true },
-      { id: "gone", entity_type: "funnel", active: false },
+      { id: "a", entity_type: "funnel_step", active: true },
+      { id: "gone", entity_type: "funnel_step", active: false },
     ],
-    entityValues: {
-      "funnels_landing_page_views|a": 100,
-      "funnels_opt_ins|a": 10,
-      "funnels_purchases|a": 1,
-    },
+    entityValues: { "funnels_step_count|a": 100 },
   });
-  assert.deepEqual(categoryCompletion(figures, "funnels"), { filled: 3, total: 3 });
+  assert.deepEqual(categoryCompletion(figures, "funnels"), { filled: 1, total: 1 });
 });
 
 test("Ads and Offers are row-backed too, which only Offers used to be", () => {
